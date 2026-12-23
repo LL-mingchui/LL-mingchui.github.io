@@ -6,8 +6,6 @@ const DEEP = ["#A9C3FF", "#86A6FF", "#6388FB", "#4D6BFE", "#3A50D9", "#2A3BA8", 
 // 学生自己的内容不写在这里：代号和考试日期在 config.js，单词和漂流瓶在 data.js
 const { teacher, student, exam: EXAM, total: TOTAL } = SITE;
 const NAME = `${teacher}-${student}`; // 显示用，如 L.L-mingchui
-const PETS = ["小鱼", "水母", "海星", "章鱼", "扇贝", "海龟"];
-const TINTS = [["蓝色", "#4D6BFE", "#DCE6FF"], ["珊瑚色", "#D9604F", "#FFE3DC"], ["海藻绿", "#0E8F7E", "#D6F2EC"], ["金色", "#B07A00", "#FFEFC4"]];
 const PRAISE = ["答对了", "记得很牢", "就是它", "漂亮", "稳稳的"];
 
 /* ---------- 工具 ---------- */
@@ -27,9 +25,10 @@ const TODAY = DEMO || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shangha
 
 /* ---------- 进度 ---------- */
 const KEY = `${NAME}-${DEMO ? "demo" : "v1"}`;
-const blank = () => ({ v: 1, g: {}, days: {}, bottles: [], at: {}, pets: [], wrong: {}, sound: true, dry: 0 });
+const tidy = x => (x.pets = [...new Set(x.pets)].filter(n => typeof n === "string"), x); // 早期版本的伙伴用数字记，换成图鉴后按学会的词数重新来
+const blank = () => ({ v: 1, g: {}, days: {}, bottles: [], at: {}, pets: [], met: {}, wrong: {}, sound: true, dry: 0 });
 let st = blank();
-try { st = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { }
+try { st = tidy(Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || "{}"))); } catch { }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { $("#say").textContent = "这个浏览器没能保存进度"; } }
 const G = d => st.g[d.date] ||= { known: {}, learned: null, rounds: [], cur: {} };
 const D = () => st.days[TODAY] ||= { n: 0, r: 0, tot: 0, ok: 0, hard: [] };
@@ -67,23 +66,53 @@ function streak() {
   return { n, pass, total: done.length };
 }
 
+/* ---------- 海洋伙伴：每学会 30 个新词来一位，总数跟着目标词数走 ---------- */
+const PER = 30;
+const PET = Object.fromEntries(PETS.flatMap(([layer, list]) => list.map(p => [p.name, { ...p, layer }])));
+const learned = () => DAYS.reduce((a, d) => a + Object.keys(G(d).known).length, 0);
+function album() { // 这个学生的图鉴：每层按比例取，已经遇到的一定在里面
+  const all = Object.keys(PET).length, size = TOTAL ? Math.min(all, Math.ceil(TOTAL / PER)) : all;
+  let sum = 0, cut = 0;
+  return PETS.map(([layer, list]) => {
+    sum += list.length; const n = Math.round(sum * size / all) - cut; cut += n;
+    const own = list.filter(p => st.pets.includes(p.name)), rest = list.filter(p => !own.includes(p)).slice(0, Math.max(0, n - own.length));
+    return { layer, list: list.filter(p => own.includes(p) || rest.includes(p)) };
+  });
+}
+const albumSize = () => album().reduce((a, l) => a + l.list.length, 0);
+function meet() { // 从浅到深一层一层来，同一层里来的是谁不固定
+  const n = learned(), size = albumSize(), due = Math.min(size, TOTAL && n >= TOTAL ? size : Math.floor(n / PER));
+  while (st.pets.length < due) {
+    const l = album().map(l => l.list.filter(p => !st.pets.includes(p.name))).find(l => l.length); if (!l) break;
+    const p = l[Math.random() * l.length | 0]; st.pets.push(p.name); st.met[p.name] = TODAY;
+  }
+}
+const petCell = p => st.pets.includes(p.name) ? `<button class="pet" data-p="${p.name}">${p.svg}<span>${p.name}</span></button>` : `<div class="pet no">${p.svg}<i>?</i></div>`;
+function petNext() {
+  if (st.pets.length >= albumSize()) return "全部到齐了。";
+  const n = learned(), k = Math.min(PER - n % PER, TOTAL > n ? TOTAL - n : PER);
+  return `再学会 ${k} 个新词，来下一位。`;
+}
+function petShelf(n) { // 侧栏：最近遇到的几位，后面是还没遇到的剪影
+  const own = st.pets.slice(-n).map(x => PET[x]).filter(Boolean), rest = album().flatMap(l => l.list).filter(p => !st.pets.includes(p.name));
+  return `<div class="shelf">${[...own, ...rest.slice(0, n - own.length)].map(petCell).join("")}</div>`;
+}
+function petClicks() {
+  document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => {
+    const d = $("#dlg"), p = PET[b.dataset.p]; d.innerHTML = `<div class="newpet">${p.svg}</div><h2>${p.name}</h2><small>住在${p.layer}${st.met[p.name] ? `，${cn(st.met[p.name])}遇到` : ""}</small><div class="acts"><button class="btn small" data-x>关上</button></div>`;
+    d.querySelector("[data-x]").onclick = () => d.close(); d.onclose = null; d.showModal();
+  });
+}
+function zoo() {
+  const size = albumSize();
+  show(`<div class="desk"><article class="page zoo"><div class="cover"><div><h1>海洋伙伴图鉴</h1><p>遇到 ${st.pets.length} 位，一共 ${size} 位。每学会 ${PER} 个新词来一位。<br>${petNext()}</p></div>${whale("#4D6BFE", "#3350DB", true)}</div>${waves}${album().map(({ layer, list }, i) => `<section class="tier" style="--c:${DEEP[[0, 2, 4, 6][i]]}"><h2>${layer} <span>${list.filter(p => st.pets.includes(p.name)).length} / ${list.length}</span></h2><div class="tank">${list.map(petCell).join("")}</div></section>`).join("")}</article></div>`);
+  petClicks();
+}
+
 /* ---------- 图形 ---------- */
 const whale = (body = "#4D6BFE", fin = "#3350DB", spout = false) => `<svg class="whale" viewBox="0 0 150 104" aria-hidden="true">${spout ? '<path fill="none" stroke="#6F9BFF" stroke-width="3.2" stroke-linecap="round" d="M97 22C97 12 92 6 84 6C79 6 76 10 78 14M97 22C97 12 102 6 110 6C115 6 118 10 116 14"/>' : ""}<path fill="${body}" d="M141 63C141 40 121 27 93 27C67 27 53 40 41 51C36 54 31 52 29 46C38 42 42 33 39 23C31 22 25 26 22 33C17 27 10 25 3 28C4 39 11 46 20 48C22 66 33 82 52 89C70 96 100 96 118 90C133 85 141 76 141 63Z"/><path fill="#fff" d="M140 66C139 77 132 84 118 89C100 95 70 95 53 88C46 85 40 82 35 77C52 80 70 78 86 74C106 69 124 68 140 66Z"/><path fill="none" stroke="#C3D0FF" stroke-width="1.8" stroke-linecap="round" d="M70 85C84 84 98 81 112 77M78 91C92 90 106 87 119 82"/><path fill="${fin}" d="M82 66C80 77 71 85 59 86C58 76 63 67 72 62C77 60 82 62 82 66Z"/><circle cx="115" cy="54" r="4.2" fill="#121B4D"/><circle cx="116.6" cy="52.4" r="1.4" fill="#fff"/><ellipse cx="108" cy="64" rx="5" ry="3" fill="#FF9D92"/></svg>`;
 const lineWhale = `<svg class="whale" viewBox="-2 0 150 100" fill="none" stroke="#2F4BD8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M97 22C97 12 92 6 84 6C79 6 76 10 78 14M97 22C97 12 102 6 110 6C115 6 118 10 116 14"/><path fill="#fff" d="M141 63C141 40 121 27 93 27C67 27 53 40 41 51C36 54 31 52 29 46C38 42 42 33 39 23C31 22 25 26 22 33C17 27 10 25 3 28C4 39 11 46 20 48C22 66 33 82 52 89C70 96 100 96 118 90C133 85 141 76 141 63Z"/><path d="M34 77C52 80 70 78 86 74C106 69 124 68 141 63M70 86C84 85 98 82 112 78"/><path fill="#DCE6FF" d="M82 60C80 71 71 79 59 80C58 70 63 61 72 56C77 54 82 56 82 60Z"/><circle cx="115" cy="51" r="2.6" fill="#2F4BD8"/></svg>`;
 const waves = `<svg class="wave" viewBox="0 0 210 9" preserveAspectRatio="none" fill="none" stroke="#2F4BD8" stroke-width=".55" aria-hidden="true"><path d="M0 4Q8.75 0 17.5 4T35 4T52.5 4T70 4T87.5 4T105 4T122.5 4T140 4T157.5 4T175 4T192.5 4T210 4"/><path stroke="#A9BBFF" d="M0 7Q8.75 3 17.5 7T35 7T52.5 7T70 7T87.5 7T105 7T122.5 7T140 7T157.5 7T175 7T192.5 7T210 7"/></svg>`;
-function pet(id) {
-  const [, c, f] = TINTS[id / 6 | 0], e = (x, y) => `<circle cx="${x}" cy="${y}" r="2.6" fill="${c}" stroke="none"/>`;
-  const shape = [
-    `<path d="M14 40C26 20 54 20 66 40C54 60 26 60 14 40Z"/><path d="M64 40L78 28V52Z"/><path d="M42 27C38 35 38 45 42 53"/>${e(27, 36)}`,
-    `<path d="M16 42C16 8 64 8 64 42C58 48 52 38 46 44C42 48 38 48 34 44C28 38 22 48 16 42Z"/><path d="M26 50C22 58 30 62 26 72M40 50C36 60 44 64 40 74M54 50C50 58 58 62 54 72"/>${e(33, 30)}${e(47, 30)}`,
-    `<path d="M40 8L49 30L73 32L55 48L61 72L40 59L19 72L25 48L7 32L31 30Z"/>${e(34, 40)}${e(46, 40)}<path d="M36 47Q40 51 44 47"/>`,
-    `<path d="M20 40C16 6 64 6 60 40C60 48 74 50 72 62C64 66 56 58 52 54C54 64 50 72 44 72C40 68 41 62 40 56C39 62 40 68 36 72C30 72 26 64 28 54C24 58 16 66 8 62C6 50 20 48 20 40Z"/>${e(33, 32)}${e(47, 32)}`,
-    `<path d="M40 68C20 60 6 44 10 28C16 14 30 10 40 10C50 10 64 14 70 28C74 44 60 60 40 68Z"/><path d="M40 68V12M40 68L22 17M40 68L58 17M40 68L11 32M40 68L69 32"/>`,
-    `<path d="M16 46C16 18 60 18 60 46Z"/><path d="M60 40C70 32 78 40 72 48C68 50 62 48 60 46M22 46L16 58H28L30 46M46 46L48 58H60L54 46M30 30L38 40L48 28M38 40V46"/>${e(70, 41)}`,
-  ][id % 6];
-  return `<svg viewBox="0 0 80 80" fill="${f}" stroke="${c}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${shape}</svg>`;
-}
-const petName = id => TINTS[id / 6 | 0][0] + PETS[id % 6];
 const KIND = { book: ["书里书外", "#2F4BD8", "#DCE6FF"], word: ["单词的来历", "#0E8F7E", "#D6F2EC"] };
 const bottle = (kind = "book") => `<svg viewBox="0 0 96 80" fill="${KIND[kind][2]}" stroke="${KIND[kind][1]}" stroke-width="3" stroke-linejoin="round" aria-hidden="true"><g transform="rotate(-18 48 40)"><path d="M12 28H56C62 28 64 34 70 34H80V48H70C64 48 62 54 56 54H12C6 54 6 28 12 28Z"/><path fill="#FFD9A0" d="M80 33H89V49H80Z"/><path fill="#fff" d="M20 34H48V48H20Z"/></g></svg>`;
 
@@ -137,7 +166,7 @@ function room() {
 let view = "today", paperDay = null;
 function bar() {
   const tabs = [["today", "今日"], ["paper", "单词纸"], ["room", "漂流瓶"], ["sea", "进度"]];
-  $("#bar").innerHTML = `<span class="name">${NAME} 单词海</span><nav aria-label="页面">${tabs.map(([k, t]) => `<button data-v="${k}" ${k === view ? 'aria-current="page"' : ""}>${t}</button>`).join("")}</nav><button class="tool" id="snd" aria-pressed="${st.sound}">声音：${st.sound ? "开" : "关"}</button>`;
+  $("#bar").innerHTML = `<span class="name">${NAME} 单词海</span><nav aria-label="页面">${tabs.map(([k, t]) => `<button data-v="${k}" ${k === (view === "zoo" ? "sea" : view) ? 'aria-current="page"' : ""}>${t}</button>`).join("")}</nav><button class="tool" id="snd" aria-pressed="${st.sound}">声音：${st.sound ? "开" : "关"}</button>`;
   $("#bar").querySelectorAll("[data-v]").forEach(b => b.onclick = () => go(b.dataset.v));
   $("#snd").onclick = () => { st.sound = !st.sound; save(); bar(); tone([659]); };
 }
@@ -145,7 +174,7 @@ function show(html, busy = false) {
   document.body.classList.toggle("busy", busy); $("#paper").hidden = true;
   $("#app").innerHTML = html; bar(); scrollTo(0, 0); $("#app").focus({ preventScroll: true });
 }
-function go(v) { view = v; S = null; combo = 0; ({ today: home, paper, room, sea })[v](); }
+function go(v) { view = v; S = null; combo = 0; ({ today: home, paper, room, sea, zoo })[v](); }
 
 /* ---------- 今日 ---------- */
 function groupsHtml(d, tag) {
@@ -168,12 +197,12 @@ function home() {
   ${tasks}<div class="groups">${groupsHtml(shown, "button")}</div></article>
   <aside class="rail"><section class="sea"><span>今天潜到</span><b>${did * 10} 米</b><span>${left ? `还差 ${left} 个词到底` : did ? "到底了" : ""}</span><i class="rope"></i><div class="whalepos">${whale("#A9BDFF", "#7F9BFF")}</div></section>
   <section class="plain"><h3>连续打卡 <span>${s.n} 天</span></h3><p>${s.pass ? `有 ${s.pass} 张休息券，漏一天不会断。` : "每连续 7 天得一张休息券，漏一天也不会断。"}</p></section>
-  <section class="plain"><h3>海洋伙伴 <span>${new Set(st.pets).size} / 24</span></h3><p>每天打卡后来一位。</p>${petShelf(6)}</section>
+  <section class="plain"><h3>海洋伙伴 <span>${st.pets.length} / ${albumSize()}</span></h3><p>${petNext()}</p>${petShelf(6)}<button class="btn small line" id="tozoo">看图鉴</button></section>
   <section class="plain"><h3>漂流瓶 <span>${st.bottles.length} / ${BOTTLES.length}</span></h3><p>答题时会不定时漂来，里面是书和单词的小故事。</p><button class="btn small line" id="toroom">去观览室</button></section></aside></div>`);
   const w = $(".sea .whale"); w.style.top = "14px"; requestAnimationFrame(() => requestAnimationFrame(() => w.style.top = 14 + pct * 160 + "px"));
   document.querySelectorAll("[data-r]").forEach(b => b.onclick = () => startReview(byDate(b.dataset.r)));
   document.querySelectorAll("[data-w]").forEach(b => b.onclick = () => peek(shown, b.dataset.w));
-  $("#toroom").onclick = () => go("room");
+  $("#toroom").onclick = () => go("room"); $("#tozoo").onclick = () => go("zoo"); petClicks();
   if ($("#learn")) $("#learn").onclick = () => startLearn(nw);
   if ($("#again")) $("#again").onclick = finish;
   if ($("#try")) $("#try").onclick = () => location.search = "?today=" + DAYS[0].date;
@@ -186,7 +215,6 @@ function nextUp() {
   const n = f.filter(x => x[0] === at).reduce((a, x) => a + x[1].words.length, 0);
   return `下一次：${cn(at)}，复习 ${n} 个词${next && next.date === at ? `，学 ${next.words.length} 个新词` : ""}`;
 }
-const petShelf = n => { const own = [...new Set(st.pets)], list = own.slice(-n); for (let i = 0; list.length < n; i++) if (!own.includes(i)) list.push(i); return `<div class="shelf">${list.map(i => `<div class="pet ${own.includes(i) ? "" : "no"}" title="${own.includes(i) ? petName(i) : "还没遇到"}">${pet(i)}</div>`).join("")}</div>`; };
 
 /* ---------- 学习和复习 ---------- */
 let S = null;
@@ -242,7 +270,7 @@ function answer(w, opts, i) {
   document.querySelectorAll(".opt").forEach(b => { b.disabled = true; const k = +b.dataset.i; if (opts[k] === w) b.classList.add("right"); else if (k === i) b.classList.add("miss"); });
   if (first) { t.tot++; if (right) t.ok++; else { st.wrong[w.w] = (st.wrong[w.w] || 0) + 1; if (!t.hard.includes(w.w)) t.hard.push(w.w); } }
   if (right) {
-    S.ok++; if (S.kind === "learn") { G(S.d).known[w.w] = 1; t.n++; } else { G(S.d).cur[w.w] = 1; t.r++; }
+    S.ok++; if (S.kind === "learn") { G(S.d).known[w.w] = 1; t.n++; meet(); } else { G(S.d).cur[w.w] = 1; t.r++; }
     $(".swim .fill").style.width = S.ok / S.n * 100 + "%"; $(".swim .row span:last-child").textContent = `${S.ok} / ${S.n}`; $(".swim .track > div:last-child").style.left = `clamp(30px,${S.ok / S.n * 100}%,calc(100% - 20px))`;
     got = reward();
   } else { combo = 0; S.q.splice(Math.min(3, S.q.length), 0, w); }
@@ -269,10 +297,11 @@ function afterTask() { S = null; if (dueGroups().length || newGroup()) return go
 /* ---------- 打卡 ---------- */
 function finish() {
   const t = D(), fresh = !t.done;
-  if (fresh) { t.done = true; const own = new Set(st.pets), left = [...Array(24).keys()].filter(i => !own.has(i)), pool = left.length ? left : [...Array(24).keys()]; t.pet = pool[Math.random() * pool.length | 0]; st.pets.push(t.pet); save(); }
+  if (fresh) { t.done = true; meet(); save(); }
+  const came = st.pets.filter(x => st.met[x] === TODAY).map(x => PET[x]).filter(Boolean);
   const s = streak(), pct = t.tot ? Math.round(t.ok / t.tot * 100) : 100;
   const msg = `${NAME} ${cn(TODAY)}打卡\n新词 ${t.n} 个，复习 ${t.r} 个\n一次答对 ${t.ok} / ${t.tot}\n连续打卡 ${s.n} 天${t.hard.length ? "\n没记牢：" + t.hard.join(", ") : ""}`;
-  show(`<div class="study"><article class="card stage"><h1>今天到底了</h1><p>连续打卡 ${s.n} 天${s.n && s.n % 7 === 0 ? "，得到一张休息券" : ""}</p><div class="newpet">${pet(t.pet)}</div><p><b>${petName(t.pet)}</b>来和你做伴</p>
+  show(`<div class="study"><article class="card stage"><h1>今天到底了</h1><p>连续打卡 ${s.n} 天${s.n && s.n % 7 === 0 ? "，得到一张休息券" : ""}</p>${came.length ? `<div class="come">${came.map(p => `<div class="newpet">${p.svg}</div>`).join("")}</div><p><b>${came.map(p => p.name).join("、")}</b>来和你做伴，这是第 ${st.pets.length} 位</p>` : whale("#4D6BFE", "#3350DB", true)}<p>${petNext()}</p>
   <div class="stats"><div><b>${t.n}</b><span>学会新词</span></div><div><b>${t.r}</b><span>复习旧词</span></div><div><b>${pct}%</b><span>一次答对</span></div></div>
   <p>${nextUp()}</p><div class="msg" id="msg">${esc(msg)}</div><div class="acts"><button class="btn" id="copy">复制打卡消息</button><button class="btn line" id="back">回到今日</button></div></article></div>`);
   if (fresh) { bubbles(34); tone([523, 659, 784, 1047, 1319]); navigator.vibrate?.([20, 40, 20]); }
@@ -286,15 +315,16 @@ async function copy(text, btn, ok) {
 /* ---------- 进度 ---------- */
 function sea() {
   const at = [...Array(8)].map(() => []); DAYS.forEach(d => { const g = G(d); if (g.learned) at[g.rounds.length].push(cn(d.date)); });
-  const n = DAYS.reduce((a, d) => a + Object.keys(G(d).known).length, 0), bad = Object.entries(st.wrong).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const n = learned(), bad = Object.entries(st.wrong).sort((a, b) => b[1] - a[1]).slice(0, 10);
   const row = (t, s, l, bg, fg) => `<div class="layer" style="background:${bg};color:${fg}"><div><b>${t}</b><small>${s}</small></div><div>${l.map(x => `<span class="chip">${x}</span>`).join("")}</div></div>`;
   show(`<div class="desk"><article class="page"><h1 style="font-size:28px">每组词沉到了哪一层</h1><p style="color:var(--mid);margin-bottom:16px">学会 ${n}${TOTAL ? ` / ${TOTAL}` : ""} 词。每天的词是一组，复习一轮沉一层，第 7 轮后到海底。</p>
   ${row("刚学完", "还没复习", at[0], "#DCE6FF", "#16204D")}${ROUNDS.map((_, i) => row(`第 ${i + 1} 轮`, GAP[i], at[i + 1], DEEP[i], i < 2 ? "#16204D" : "#fff")).join("")}
   <section><h2>容易错的词</h2>${bad.length ? `<ul class="list">${bad.map(([w, k]) => `<li><span class="en">${w}</span><span>错 ${k} 次</span></li>`).join("")}</ul>` : '<p style="color:var(--mid)">还没有。</p>'}</section>
-  <h2>海洋伙伴</h2>${petShelf(24)}
+  <h2>海洋伙伴</h2><p style="color:var(--mid)">遇到 ${st.pets.length} 位，一共 ${albumSize()} 位。${petNext()}</p><button class="btn small line" id="tozoo" style="margin-top:12px">看图鉴</button>
   <h2>备份</h2><p style="color:var(--mid);font-size:15px">进度只存在这台设备的浏览器里。换设备或清理浏览器前，先复制备份。</p><textarea id="bk" aria-label="备份内容" placeholder="把备份内容粘贴到这里"></textarea><div class="acts" style="justify-content:flex-start"><button class="btn small" id="out">复制备份</button><button class="btn small line" id="in">用上面的内容恢复</button></div></article></div>`);
+  $("#tozoo").onclick = () => go("zoo");
   $("#out").onclick = e => copy(JSON.stringify(st), e.target, "已复制");
-  $("#in").onclick = e => { try { const x = JSON.parse($("#bk").value); if (x.v !== 1 || !x.g || !x.days) throw 0; if (e.target.dataset.sure) { st = Object.assign(blank(), x); save(); sea(); } else { e.target.dataset.sure = 1; e.target.textContent = "会覆盖现在的进度，再点一次确认"; } } catch { e.target.textContent = "内容不对，请重新粘贴"; } };
+  $("#in").onclick = e => { try { const x = JSON.parse($("#bk").value); if (x.v !== 1 || !x.g || !x.days) throw 0; if (e.target.dataset.sure) { st = tidy(Object.assign(blank(), x)); meet(); save(); sea(); } else { e.target.dataset.sure = 1; e.target.textContent = "会覆盖现在的进度，再点一次确认"; } } catch { e.target.textContent = "内容不对，请重新粘贴"; } };
 }
 
 /* ---------- A4 单词纸 ---------- */

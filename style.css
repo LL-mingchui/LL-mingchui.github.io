@@ -55,8 +55,13 @@ h2 { font-size:19px; margin:30px 0 12px; }
 .plain h3 { font-size:16px; display:flex; justify-content:space-between; align-items:baseline; } .plain h3 span { font-weight:400; font-size:14px; color:var(--mid); }
 .plain p { font-size:14px; color:var(--mid); margin-top:4px; }
 .shelf { display:grid; grid-template-columns:repeat(6,1fr); gap:8px; margin-top:12px; }
-.pet { aspect-ratio:1; border-radius:50%; background:var(--foam); display:grid; place-items:center; position:relative; }
-.pet svg { width:72%; } .pet.no { background:none; border:1.5px dashed #B9C5EA; } .pet.no svg { opacity:.16; filter:grayscale(1); }
+.pet { display:flex; flex-direction:column; align-items:center; gap:3px; padding:5px 2px 4px; min-width:0; border-radius:12px; background:var(--foam); position:relative; font-size:13px; line-height:1.3; text-align:center; }
+.pet svg { width:min(64px,92%); transition:transform .25s; } button.pet:hover svg { transform:translateY(-3px); }
+.pet.no { background:none; justify-content:center; } .pet.no svg { filter:brightness(0); opacity:.13; } .pet.no i { position:absolute; inset:0; display:grid; place-items:center; font:700 20px Georgia,serif; color:var(--blue); }
+.shelf .pet { padding:3px; justify-content:center; } .shelf .pet span { display:none; }
+.tier { border-top:4px solid var(--c); margin-top:18px; } .tier h2 { margin:10px 0 8px; display:flex; justify-content:space-between; align-items:baseline; } .tier h2 span { font-weight:400; font-size:14px; color:var(--mid); }
+.tank { display:grid; grid-template-columns:repeat(auto-fill,minmax(74px,1fr)); gap:6px; }
+.come { display:flex; flex-wrap:wrap; gap:12px; justify-content:center; }
 
 /* 漂流瓶观览室 */
 .rack h2 { display:flex; justify-content:space-between; align-items:baseline; } .rack h2 span { font-weight:400; font-size:14px; color:var(--mid); }
