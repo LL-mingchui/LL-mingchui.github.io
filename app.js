@@ -90,7 +90,7 @@ function home() {
   let tasks = due.map((d, i) => `<div class="task"><div><b>复习 ${cn(d.date)}的 ${d.words.length} 个词</b><small>第 ${G(d).rounds.length + 1} 轮，共 7 轮${Object.keys(G(d).cur).length ? `，已完成 ${Object.keys(G(d).cur).length} 个` : ""}</small></div><button class="btn small ${i ? "line" : ""}" data-r="${d.date}">开始复习</button></div>`).join("");
   if (nw) { const k = Object.keys(G(nw).known).length; tasks += `<div class="task"><div><b>学 ${nw.words.length} 个新词</b><small>${k ? `已学会 ${k} 个` : "分四小段，每段学完马上测"}</small></div><button class="btn small ${due.length ? "line" : ""}" id="learn">${k ? "接着学" : "开始学"}</button></div>`; }
   if (before) tasks = `<div class="task"><div><b>${cn(DAYS[0].date)}开始第一天</b><small>可以先体验一遍，不计入正式进度</small></div><button class="btn small" id="try">先体验</button></div>`;
-  else if (!due.length && !nw) tasks = `<div class="task"><div><b class="fin">${t.done ? "今天的任务都完成了" : "今天没有安排"}</b><small>${nextUp()}</small></div>${t.done ? '<button class="btn small line" id="again">分享给老师</button>' : ""}</div>`;
+  else if (!due.length && !nw) tasks = `<div class="task"><div><b class="fin">${t.done ? "今天的任务都完成了" : "今天没有安排"}</b><small>${nextUp()}</small></div>${t.done ? '<button class="btn small line" id="again">${SEND}</button>' : ""}</div>`;
   const n = s.total + (t.done ? 0 : 1);
   show(`<div class="desk home"><article class="page"><div class="cover"><div><h1>第 ${n} 天</h1><p>${cn(TODAY)} ${week(TODAY)}${EXAM ? `<br>距考试约 ${gapDay(TODAY, EXAM)} 天` : ""}<br>本周在读${shown.book}</p></div>${whale("#4D6BFE", "#3350DB", true)}</div>${waves}
   ${tasks}<div class="groups">${groupsHtml(shown, "button")}</div></article>
@@ -103,7 +103,7 @@ function home() {
   document.querySelectorAll("[data-w]").forEach(b => b.onclick = () => peek(shown, b.dataset.w));
   $("#toroom").onclick = () => go("room"); $("#tozoo").onclick = () => go("zoo"); petClicks();
   if ($("#learn")) $("#learn").onclick = () => startLearn(nw);
-  if ($("#again")) $("#again").onclick = finish;
+  if ($("#again")) $("#again").onclick = e => share(e.target);
   if ($("#try")) $("#try").onclick = () => location.search = "?today=" + DAYS[0].date;
 }
 function nextUp() {
@@ -192,24 +192,28 @@ function stage(h, p, btn, f) { show(`<div class="study"><article class="card sta
 function afterTask() { S = null; if (dueGroups().length || newGroup()) return go("today"); finish(); }
 
 /* ---------- 打卡 ---------- */
+function report() { // 发给老师的整条消息：今天的情况，加一个带进度的链接。同一次打开里反复点，消息不变
+  const t = D(), s = streak(), key = JSON.stringify([st.g, st.days, st.pets, st.bottles]);
+  if (report.key !== key) { const p = pack(); markSent(p); try { localStorage.setItem(KEY + "-sent", JSON.stringify(SENT)); } catch { } report.key = key; report.code = p.code; }
+  const text = t.done ? `${NAME} ${cn(TODAY)}打卡\n新词 ${t.n} 个，复习 ${t.r} 个\n一次答对 ${t.ok} / ${t.tot}\n连续打卡 ${s.n} 天${t.hard.length ? "\n没记牢：" + t.hard.join(", ") : ""}` : `${NAME} ${cn(TODAY)}的进度\n学会 ${learned()} 个词，今天还没打卡`;
+  return `${text}\n进度：${siteUrl("teacher")}#${student}/${report.code}`;
+}
+const SEND = IN_WX ? "复制打卡，发给老师" : "分享给老师";
+async function share(btn) { // 先复制好，再弹出系统的分享菜单；没有分享菜单的浏览器直接去微信粘贴
+  const text = report(); await copy(text, btn, IN_WX ? "已复制，回到聊天里粘贴给老师" : "已复制，去微信粘贴给老师");
+  if (navigator.share && matchMedia("(pointer:coarse)").matches) try { await navigator.share({ text }); btn.textContent = "已分享，再分享一次"; } catch { }
+}
 function finish() {
   const t = D(), fresh = !t.done;
   if (fresh) { t.done = true; meet(); save(); }
   const came = st.pets.filter(x => st.met[x] === TODAY).map(x => PET[x]).filter(Boolean);
-  const sent = pack(); navigator.storage?.persist?.().catch(() => { }); // 请浏览器不要自动清掉进度
+  navigator.storage?.persist?.().catch(() => { }); // 请浏览器不要自动清掉进度
   const s = streak(), pct = t.tot ? Math.round(t.ok / t.tot * 100) : 100;
-  const msg = `${NAME} ${cn(TODAY)}打卡\n新词 ${t.n} 个，复习 ${t.r} 个\n一次答对 ${t.ok} / ${t.tot}\n连续打卡 ${s.n} 天${t.hard.length ? "\n没记牢：" + t.hard.join(", ") : ""}`;
   show(`<div class="study"><article class="card stage"><h1>今天到底了</h1><p>连续打卡 ${s.n} 天${s.n && s.n % 7 === 0 ? "，得到一张休息券" : ""}</p>${came.length ? `<div class="come">${came.map(p => `<div class="newpet">${p.svg}</div>`).join("")}</div><p><b>${came.map(p => p.name).join("、")}</b>来和你做伴，这是第 ${st.pets.length} 位</p>` : whale("#4D6BFE", "#3350DB", true)}<p>${petNext()}</p>
   <div class="stats"><div><b>${t.n}</b><span>学会新词</span></div><div><b>${t.r}</b><span>复习旧词</span></div><div><b>${pct}%</b><span>一次答对</span></div></div>
-  <p>${nextUp()}</p><div class="msg" id="msg">${esc(msg)}</div><p class="hint">${sent.full ? "消息里带一个链接，老师点开就能收下你的全部记录。" : s.total % 7 === 0 ? "今天请再发一次完整存档，让老师保管全部明细。" : "链接里是最近的明细。完整存档每周发一次。"}${sent.full ? "" : wxTip}</p><div class="acts"><button class="btn" id="share">${IN_WX ? "复制打卡，发给老师" : "分享给老师"}</button>${sent.full ? "" : `<button class="btn line" id="arch">${archName}</button>`}<button class="btn line" id="back">回到今日</button></div></article></div>`);
+  <p>${nextUp()}</p>${t.hard.length ? `<div class="msg">没记牢：${t.hard.map(esc).join(", ")}</div>` : ""}<div class="acts"><button class="btn" id="share">${SEND}</button><button class="btn line" id="back">回到今日</button></div></article></div>`);
   if (fresh) { bubbles(34); tone([523, 659, 784, 1047, 1319]); navigator.vibrate?.([20, 40, 20]); }
-  $("#share").onclick = e => share(msg + "\n进度：" + siteUrl("teacher") + "#" + student + "/" + sent.code, e.target);
-  if ($("#arch")) $("#arch").onclick = e => saveFile(st, TODAY, DEMO, e.target, true); $("#back").onclick = () => go("today");
-}
-const archName = IN_WX ? "复制完整存档" : "发送完整存档", wxTip = IN_WX ? "微信里的网页不能发文件，所以复制成文字，粘贴到聊天里发给老师，效果一样。" : "";
-async function share(text, btn) { // 先复制好，再弹出系统的分享菜单；没有分享菜单的浏览器直接去微信粘贴
-  await copy(text, btn, IN_WX ? "已复制，回到聊天里粘贴给老师" : "已复制，去微信粘贴给老师");
-  if (navigator.share && matchMedia("(pointer:coarse)").matches) try { await navigator.share({ text }); btn.textContent = "已分享，再分享一次"; } catch { }
+  $("#share").onclick = e => share(e.target); $("#back").onclick = () => go("today");
 }
 /* ---------- 进度 ---------- */
 function sea() {
@@ -218,11 +222,20 @@ function sea() {
   ${layers()}
   <section><h2>容易错的词</h2>${bad.length ? `<ul class="list">${bad.map(([w, k]) => `<li><span class="en">${w}</span><span>错 ${k} 次</span></li>`).join("")}</ul>` : '<p style="color:var(--mid)">还没有。</p>'}</section>
   <h2>海洋伙伴</h2><p style="color:var(--mid)">遇到 ${st.pets.length} 位，一共 ${albumSize()} 位。${petNext()}</p><button class="btn small line" id="tozoo" style="margin-top:12px">看图鉴</button>
-  <h2>存档和恢复</h2><p class="hint">进度存在这台设备的浏览器里。换设备前，先把完整存档发给老师。${wxTip}</p><div class="acts left"><button class="btn small" id="out">${archName}</button></div>
-  <p class="hint" style="margin-top:20px">换了设备，或者进度不见了：选老师发回的存档文件，或把以前的分享消息粘贴进来。恢复只会补上缺的，不会删掉现有的进度。</p>${restoreBox}</article></div>`);
+  <h2>换设备</h2><p class="hint">进度存在这台设备里，每次打卡都会给老师留一份。换设备前，先点这里发一次。</p><div class="acts left"><button class="btn small" id="out">${IN_WX ? "复制进度，发给老师" : "把进度发给老师"}</button></div>
+  <p class="hint" style="margin-top:20px">到了新设备，或者进度不见了，告诉老师。老师会发来一个链接，点开就恢复。</p><details><summary class="hint">老师发来的是文件，或者链接点不开</summary>${restoreBox}</details></article></div>`);
   $("#tozoo").onclick = () => go("zoo");
-  $("#out").onclick = e => saveFile(st, TODAY, DEMO, e.target, true);
-  restoreWire(x => { if (x.demo !== !!DEMO) return x.demo ? "这是体验模式的存档，不能用在正式进度里" : "请先退出体验模式，再恢复正式进度"; st = merge(st, x.data); meet(); save(); sea(); $("#told").textContent = `已恢复，现在学会 ${learned()} 个词。`; });
+  $("#out").onclick = e => share(e.target);
+  restoreWire(restore);
+}
+function restore(x) { // 只补上缺的，不会删掉现有的进度
+  if (x.demo !== !!DEMO) return x.demo ? "这是体验模式的存档，不能用在正式进度里" : "请先退出体验模式，再恢复正式进度";
+  st = merge(st, x.data); meet(); save(); go("sea"); note(`已恢复，现在学会 ${learned()} 个词。`);
+}
+const note = text => $("#app h1").after(mk(`<p class="msg" role="status">${esc(text)}</p>`));
+function fromLink() { // 老师发来的恢复链接：#学生代号/进度码，点开就恢复
+  const m = findLinks(location.hash)[0]; if (!m) return; history.replaceState(null, "", location.pathname + location.search);
+  const x = m[1] === student ? unpack(m[2]) : null, bad = x ? restore(x) : "这个恢复链接不完整，请让老师重新发一次。"; if (bad) { go("sea"); note(bad); }
 }
 
 /* ---------- A4 单词纸 ---------- */
@@ -263,7 +276,7 @@ addEventListener("keydown", e => { if ($("#dlg").open || e.ctrlKey || e.metaKey 
 if (DEMO) {
   $("#demo").hidden = false; $("#demo").innerHTML = `<span>体验模式：假装今天是 ${cn(TODAY)}，不计入正式进度</span><button id="d1">跳到下一天</button><button id="d2">清空体验</button><button id="d3">退出体验</button>`;
   $("#d1").onclick = () => location.search = "?today=" + addDay(TODAY, 1);
-  $("#d2").onclick = () => { localStorage.removeItem(KEY); location.search = DAYS.length ? "?today=" + DAYS[0].date : ""; };
+  $("#d2").onclick = () => { localStorage.removeItem(KEY); localStorage.removeItem(KEY + "-sent"); location.search = DAYS.length ? "?today=" + DAYS[0].date : ""; };
   $("#d3").onclick = () => location.href = location.pathname;
 }
 // 早先的分享链接指向学生网站，转到老师网站去
@@ -275,5 +288,6 @@ if (ONLY) {
   else $("#app").innerHTML = '<p class="papertools">没有这一天的单词纸。</p>';
 } else {
   if (DAYS.length) buildPaper(DAYS.filter(d => d.date <= TODAY).pop() || DAYS[0]);
-  go("today");
+  try { SENT = Object.assign(SENT, JSON.parse(localStorage.getItem(KEY + "-sent") || "{}")); } catch { }
+  go("today"); fromLink(); addEventListener("hashchange", fromLink);
 }

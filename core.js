@@ -30,7 +30,8 @@ const REAL = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year:
 
 /* ---------- 分享和存档 ----------
    链接：进度压在 # 后面，这一段不会发给服务器。组、词、漂流瓶按 data.js 里的顺序记，伙伴按 pets.js 每层里的顺序记，所以都只能往后加。
-   文件：原样保存设备上的全部数据。 */
+   链接装不下全部旧明细时，先放当天的，再放发得最少的，几次打卡就能轮完；老师网站只增不减，自动拼齐，学生什么都不用管。
+   文件：老师网站下载的完整存档。 */
 const B = n => n.toString(36), N = s => parseInt(s, 36), EPOCH = "2026-12-01", LIMIT = 2000;
 const off = d => gapDay(EPOCH, d), dayAt = n => addDay(EPOCH, n), step = k => ROUNDS[k] - (k ? ROUNDS[k - 1] : 0);
 const two = d => d ? B(off(d)).padStart(2, "0") : "zz", unTwo = s => s === "zz" ? null : dayAt(N(s));
@@ -39,7 +40,10 @@ const check = s => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)
 const allWords = () => DAYS.flatMap(d => d.words.map(w => w.w));
 const mask = (d, o) => { let m = 0n; d.words.forEach((w, i) => { if (o[w.w]) m |= 1n << BigInt(i); }); return m ? m.toString(36) : ""; };
 const unmask = (d, s) => { const m = big(s), o = {}; d.words.forEach((w, i) => { if (m >> BigInt(i) & 1n) o[w.w] = 1; }); return o; };
-function pack(from) { // 返回 {code, full, next}：full 为 false 表示一个链接装不下全部旧明细；把 next 传回来，就得到只装剩下明细的下一段
+let SENT = { d: {}, w: {} }; // 每天的明细发过几次；每个错词发过几次、发的时候错几次
+const sentW = (w, k) => SENT.w[w]?.[0] === k ? SENT.w[w][1] : 0; // 又错了就算没发过
+function markSent(p) { p.d.forEach(d => SENT.d[d] = (SENT.d[d] || 0) + 1); p.w.forEach(w => SENT.w[w] = [st.wrong[w], sentW(w, st.wrong[w]) + 1]); }
+function pack(from, restore) { // 返回 {code, full, d, w}：d、w 是装进去的明细；full 为 false 表示没装完。传入 from（已经装过的 d、w），就只装剩下的；restore 是给学生恢复用，多留位置给错词
   const all = allWords(), idx = new Map(all.map((w, i) => [w, i]));
   const groups = from ? "" : DAYS.map(d => {
     const g = G(d); if (!g.learned) { const m = mask(d, g.known); return m && "K" + m; }
@@ -51,16 +55,16 @@ function pack(from) { // 返回 {code, full, next}：full 为 false 表示一个
   const cards = !from && done.length ? B(off(done[0])) + "-" + done.reduce((m, d) => m | 1n << BigInt(gapDay(done[0], d)), 0n).toString(36) : "";
   const pets = (from ? [] : st.pets).map(n => { for (let l = 0; l < PETNAMES.length; l++) { const i = PETNAMES[l].indexOf(n); if (i >= 0) return l + B(i).padStart(2, "0") + two(st.met[n]); } return ""; }).join("");
   const jars = (from ? [] : st.bottles).map(i => B(i).padStart(2, "0") + two(st.at[i])).join("");
-  const days = Object.keys(st.days).filter(d => st.days[d].tot).sort().reverse().map(d => { const t = st.days[d]; return [off(d), t.n, t.r, t.ok, t.tot, ...t.hard.map(w => idx.get(w)).filter(i => i >= 0)].map(B).join("-"); }).slice(from?.[0] || 0);
-  const wrong = Object.entries(st.wrong).filter(x => idx.has(x[0])).sort((a, b) => b[1] - a[1]).map(([w, k]) => B(idx.get(w)) + "-" + B(k)).slice(from?.[1] || 0);
+  const days = Object.keys(st.days).filter(d => st.days[d].tot).sort().reverse().filter(d => !from?.d.includes(d)).map((d, i) => [d, i || from ? SENT.d[d] || 0 : -1]).sort((a, b) => a[1] - b[1]).map(([d]) => { const t = st.days[d]; return [d, [off(d), t.n, t.r, t.ok, t.tot, ...t.hard.map(w => idx.get(w)).filter(i => i >= 0)].map(B).join("-")]; });
+  const wrong = Object.entries(st.wrong).filter(([w]) => idx.has(w) && !from?.w.includes(w)).sort((a, b) => sentW(...a) - sentW(...b) || b[1] - a[1]).map(([w, k]) => [w, B(idx.get(w)) + "-" + B(k)]);
   let room = LIMIT - groups.length - cards.length - pets.length - jars.length - 40;
-  const take = (list, max) => { const out = []; for (const x of list) { if ((max -= x.length + 1) < 0) break; out.push(x); room -= x.length + 1; } return out; };
-  const need = wrong.join(".").length, d = take(days, Math.max(room - need, room * .6)), w = take(wrong, room), full = d.length === days.length && w.length === wrong.length;
-  const body = ["1" + (DEMO ? "d" : ""), B(off(TODAY)), groups, cards, d.join("."), w.join("."), pets, jars, [st.dry, st.days[TODAY]?.b || 0].map(B).join("-")].join("_");
-  return { code: body + "_" + check(body), full, next: [(from?.[0] || 0) + d.length, (from?.[1] || 0) + w.length] };
+  const take = (list, max, must) => { const out = []; for (const x of list) { const n = x[1].length + 1; if (n > max && !(must && !out.length)) continue; max -= n; room -= n; out.push(x); } return out; }; // 至少装一天，哪怕略超长
+  const need = wrong.reduce((a, x) => a + x[1].length + 1, 0), d = take(days, restore ? Math.max(room - need, room * .6) : room, true), w = take(wrong, room), full = d.length === days.length && w.length === wrong.length;
+  const body = ["1" + (DEMO ? "d" : ""), B(off(TODAY)), groups, cards, d.map(x => x[1]).join("."), w.map(x => x[1]).join("."), pets, jars, [st.dry, st.days[TODAY]?.b || 0].map(B).join("-")].join("_");
+  return { code: body + "_" + check(body), full, d: d.map(x => x[0]), w: w.map(x => x[0]) };
 }
-function packAll() { // 全部记录，一个链接装不下就接着装下一个；每段都能单独点开，老师那边会自动合并
-  let p = pack(); const out = [p.code]; while (!p.full && out.length < 99) { p = pack(p.next); out.push(p.code); }
+function packAll() { // 全部记录，一个链接装不下就接着装下一个（老师在微信里备份时用）
+  let p = pack(), from = p; const out = [p.code]; while (!p.full && out.length < 99) { p = pack(from); from = { d: [...from.d, ...p.d], w: [...from.w, ...p.w] }; out.push(p.code); }
   return out;
 }
 const linkOk = code => { const p = code.split("_"); return p.length === 10 && p[0][0] === "1" && check(p.slice(0, 9).join("_")) === p[9]; };
@@ -106,26 +110,10 @@ function merge(a, b) { // 两份合成一份，只增不减：学生的设备丢
   out.g = { ...a.g }; for (const [k, y] of Object.entries(b.g)) { const x = a.g[k]; out.g[k] = !x || far(y) > far(x) ? y : far(y) === far(x) ? { ...x, cur: { ...x.cur, ...y.cur } } : x; }
   out.days = { ...a.days }; for (const [k, y] of Object.entries(b.days)) { const x = a.days[k], best = !x || (y.tot || 0) > (x.tot || 0) ? y : x; out.days[k] = { ...best }; if (x?.done || y.done) out.days[k].done = true; if (x?.b || y.b) out.days[k].b = Math.max(x?.b || 0, y.b || 0); }
   out.wrong = { ...a.wrong }; for (const [w, k] of Object.entries(b.wrong)) out.wrong[w] = Math.max(k, out.wrong[w] || 0);
+  const again = {}; for (const d of Object.values(out.days)) for (const w of d.hard) again[w] = (again[w] || 0) + 1; for (const w in again) out.wrong[w] = Math.max(again[w], out.wrong[w] || 0); // 错词次数能从每天的明细数出来
   const first = (x, y) => { const o = { ...x }; for (const k in y) if (!o[k] || y[k] < o[k]) o[k] = y[k]; return o; };
   out.pets = [...new Set([...a.pets, ...b.pets])]; out.met = first(a.met, b.met); out.bottles = [...new Set([...a.bottles, ...b.bottles])]; out.at = first(a.at, b.at);
   return out;
-}
-function archiveParts(toTeacher) { // 文字版存档：每段一个链接
-  const all = packAll(), k = all.length;
-  return all.map((c, i) => `${NAME} 学习存档 ${cn(TODAY)}${k > 1 ? `，第 ${i + 1} 段，共 ${k} 段` : ""}\n${toTeacher ? "老师点开就能收下：" : "把整条消息粘贴到学生网站的“进度”页，就能恢复："}${siteUrl("teacher")}#${student}/${c}`);
-}
-async function copyParts(parts, btn, ok) { // 只有一段就直接复制；多段就列出来，一段一段复制，发成几条消息
-  if (parts.length === 1) return copy(parts[0], btn, ok);
-  $("#parts")?.remove(); const box = mk(`<div id="parts" class="acts left">${parts.map((_, i) => `<button class="btn small line">复制第 ${i + 1} 段</button>`).join("")}</div>`);
-  btn.textContent = `一共 ${parts.length} 段，请逐段复制`; btn.closest(".acts").after(box);
-  [...box.children].forEach((b, i) => b.onclick = () => copy(parts[i], b, `第 ${i + 1} 段已复制`));
-}
-async function saveFile(data, date, demo, btn, send) { // 手机上弹出分享菜单，电脑上直接下载
-  const name = `${NAME} 学习存档 ${date}.json`, text = fileText(data, date, demo), label = btn.textContent;
-  if (IN_WX) return copyParts(archiveParts(send), btn, send ? "已复制，回到聊天里粘贴给老师" : "已复制，回到聊天里粘贴给学生");
-  if (send && navigator.share && matchMedia("(pointer:coarse)").matches) for (const f of [new File([text], name, { type: "application/json" }), new File([text], name.replace(".json", ".txt"), { type: "text/plain" })]) if (navigator.canShare?.({ files: [f] })) try { await navigator.share({ files: [f] }); btn.textContent = "已发送"; return; } catch (e) { if (e.name === "AbortError") { btn.textContent = label; return; } }
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
-  btn.textContent = send ? "已下载，请把文件发给老师" : "已下载";
 }
 
 const tidy = x => (x.pets = [...new Set(x.pets)].filter(n => typeof n === "string"), x); // 早期版本的伙伴用数字记，换成图鉴后按学会的词数重新来
@@ -229,7 +217,7 @@ function layers() {
   const row = (t, s, l, bg, fg) => `<div class="layer" style="background:${bg};color:${fg}"><div><b>${t}</b><small>${s}</small></div><div>${l.map(x => `<span class="chip">${x}</span>`).join("")}</div></div>`;
   return `${row("刚学完", "还没复习", at[0], "#DCE6FF", "#16204D")}${ROUNDS.map((_, i) => row(`第 ${i + 1} 轮`, GAP[i], at[i + 1], DEEP[i], i < 2 ? "#16204D" : "#fff")).join("")}`;
 }
-const restoreBox = `<div class="acts left"><label class="btn small line">选存档文件<input type="file" id="pick" accept=".json,.txt,application/json,text/plain" class="sr"></label></div><textarea id="bk" aria-label="粘贴分享消息" placeholder="或者把整条消息粘贴到这里"></textarea><div class="acts left"><button class="btn small line" id="in">读取粘贴的内容</button></div><p id="told" class="hint" role="status"></p>`;
+const restoreBox = `<div class="acts left"><label class="btn small line">选存档文件<input type="file" id="pick" accept=".json,.txt,application/json,text/plain" class="sr"></label></div><textarea id="bk" aria-label="粘贴老师发来的消息" placeholder="或者把老师发来的整条消息粘贴到这里"></textarea><div class="acts left"><button class="btn small line" id="in">读取粘贴的内容</button></div><p id="told" class="hint" role="status"></p>`;
 function restoreWire(use) {
   const read = text => { const x = readAny(text), bad = x ? use(x) : "没找到这个网站的完整记录，请重新发送一次"; if (bad) $("#told").textContent = bad; };
   $("#in").onclick = () => read($("#bk").value);
