@@ -201,13 +201,14 @@ function finish() {
   const msg = `${NAME} ${cn(TODAY)}打卡\n新词 ${t.n} 个，复习 ${t.r} 个\n一次答对 ${t.ok} / ${t.tot}\n连续打卡 ${s.n} 天${t.hard.length ? "\n没记牢：" + t.hard.join(", ") : ""}`;
   show(`<div class="study"><article class="card stage"><h1>今天到底了</h1><p>连续打卡 ${s.n} 天${s.n && s.n % 7 === 0 ? "，得到一张休息券" : ""}</p>${came.length ? `<div class="come">${came.map(p => `<div class="newpet">${p.svg}</div>`).join("")}</div><p><b>${came.map(p => p.name).join("、")}</b>来和你做伴，这是第 ${st.pets.length} 位</p>` : whale("#4D6BFE", "#3350DB", true)}<p>${petNext()}</p>
   <div class="stats"><div><b>${t.n}</b><span>学会新词</span></div><div><b>${t.r}</b><span>复习旧词</span></div><div><b>${pct}%</b><span>一次答对</span></div></div>
-  <p>${nextUp()}</p><div class="msg" id="msg">${esc(msg)}</div><p class="hint">${sent.full ? "消息里带一个链接，老师点开就能收下你的全部记录。" : s.total % 7 === 0 ? "今天请再发一次完整存档，让老师保管全部明细。" : "链接里是最近的明细。完整存档每周发一次。"}</p><div class="acts"><button class="btn" id="share">分享给老师</button><button class="btn line" id="arch">发送完整存档</button><button class="btn line" id="back">回到今日</button></div></article></div>`);
+  <p>${nextUp()}</p><div class="msg" id="msg">${esc(msg)}</div><p class="hint">${sent.full ? "消息里带一个链接，老师点开就能收下你的全部记录。" : s.total % 7 === 0 ? "今天请再发一次完整存档，让老师保管全部明细。" : "链接里是最近的明细。完整存档每周发一次。"}${sent.full ? "" : wxTip}</p><div class="acts"><button class="btn" id="share">${IN_WX ? "复制打卡，发给老师" : "分享给老师"}</button>${sent.full ? "" : `<button class="btn line" id="arch">${archName}</button>`}<button class="btn line" id="back">回到今日</button></div></article></div>`);
   if (fresh) { bubbles(34); tone([523, 659, 784, 1047, 1319]); navigator.vibrate?.([20, 40, 20]); }
   $("#share").onclick = e => share(msg + "\n进度：" + siteUrl("teacher") + "#" + student + "/" + sent.code, e.target);
-  $("#arch").onclick = e => saveFile(st, TODAY, DEMO, e.target, true); $("#back").onclick = () => go("today");
+  if ($("#arch")) $("#arch").onclick = e => saveFile(st, TODAY, DEMO, e.target, true); $("#back").onclick = () => go("today");
 }
+const archName = IN_WX ? "复制完整存档" : "发送完整存档", wxTip = IN_WX ? "微信里的网页不能发文件，所以复制成文字，粘贴到聊天里发给老师，效果一样。" : "";
 async function share(text, btn) { // 先复制好，再弹出系统的分享菜单；没有分享菜单的浏览器直接去微信粘贴
-  await copy(text, btn, "已复制，去微信粘贴给老师");
+  await copy(text, btn, IN_WX ? "已复制，回到聊天里粘贴给老师" : "已复制，去微信粘贴给老师");
   if (navigator.share && matchMedia("(pointer:coarse)").matches) try { await navigator.share({ text }); btn.textContent = "已分享，再分享一次"; } catch { }
 }
 /* ---------- 进度 ---------- */
@@ -217,7 +218,7 @@ function sea() {
   ${layers()}
   <section><h2>容易错的词</h2>${bad.length ? `<ul class="list">${bad.map(([w, k]) => `<li><span class="en">${w}</span><span>错 ${k} 次</span></li>`).join("")}</ul>` : '<p style="color:var(--mid)">还没有。</p>'}</section>
   <h2>海洋伙伴</h2><p style="color:var(--mid)">遇到 ${st.pets.length} 位，一共 ${albumSize()} 位。${petNext()}</p><button class="btn small line" id="tozoo" style="margin-top:12px">看图鉴</button>
-  <h2>存档和恢复</h2><p class="hint">进度存在这台设备的浏览器里。换设备前，先把完整存档发给老师。</p><div class="acts left"><button class="btn small" id="out">发送完整存档</button></div>
+  <h2>存档和恢复</h2><p class="hint">进度存在这台设备的浏览器里。换设备前，先把完整存档发给老师。${wxTip}</p><div class="acts left"><button class="btn small" id="out">${archName}</button></div>
   <p class="hint" style="margin-top:20px">换了设备，或者进度不见了：选老师发回的存档文件，或把以前的分享消息粘贴进来。恢复只会补上缺的，不会删掉现有的进度。</p>${restoreBox}</article></div>`);
   $("#tozoo").onclick = () => go("zoo");
   $("#out").onclick = e => saveFile(st, TODAY, DEMO, e.target, true);
