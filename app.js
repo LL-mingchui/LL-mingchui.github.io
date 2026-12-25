@@ -70,7 +70,7 @@ function bar() {
   $("#snd").onclick = () => { st.sound = !st.sound; save(); bar(); tone([659]); };
 }
 function show(html, busy = false) {
-  voice = null; hush(); document.body.classList.toggle("busy", busy); $("#paper").hidden = true;
+  voice = null; hush(); cool(); document.body.classList.toggle("busy", busy); $("#paper").hidden = true;
   $("#app").innerHTML = html; bar(); scrollTo(0, 0); $("#app").focus({ preventScroll: true });
 }
 function go(v) { view = v; S = null; combo = 0; ({ today: home, paper, room, sea, zoo })[v](); }
@@ -118,12 +118,26 @@ function nextUp() {
 /* ---------- 学习和复习 ---------- */
 let S = null;
 const swim = (a, i, n) => `<div class="swim"><div class="row"><span>${a}</span><span>${i} / ${n}</span></div><div class="track"><div class="fill" style="width:${i / n * 100}%"></div><div style="position:absolute;left:clamp(30px,${i / n * 100}%,calc(100% - 20px))">${whale()}</div></div></div>`;
-const canSpeak = "speechSynthesis" in window; let voice;
-function hush() { if (canSpeak && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); }
-function speak(text, b) { // 浏览器自带的朗读。先用好听的声音，读不出来就换成设备里自带的，再不行才在按钮上说明
-  const all = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)), best = l => ["en-GB", "en-US", "en"].map(k => l.find(v => v.lang.replace("_", "-").startsWith(k))).find(Boolean);
+const canSpeak = "speechSynthesis" in window, canSay = SITE.voice || canSpeak; let voice, clip = new Audio(), ready = new Map();
+/* 录音放在 audio 文件夹，文件名由文字算出来：句子一改，旧录音就对不上，不会读错。备词\录音.py 也用下面这一行 */
+const clipName = t => [2166136261, 5381].map(h => { for (const c of t) h = Math.imul(h ^ c.codePointAt(0), 16777619); return (h >>> 0).toString(16).padStart(8, "0"); }).join("");
+const clipUrl = t => `audio/${clipName(t)}.mp3`;
+function warm() { // 先把这一页要用的录音取来，点了马上出声
+  if (SITE.voice) document.querySelectorAll("#app [data-say], #app [data-sx]").forEach(b => { const t = lineOf(b), m = ready; if (!m.has(t)) { m.set(t, ""); fetch(clipUrl(t)).then(r => r.ok ? r.blob() : null).then(x => { if (x && m === ready) m.set(t, URL.createObjectURL(x)); }).catch(() => { }); } });
+}
+function cool() { ready.forEach(u => u && URL.revokeObjectURL(u)); ready = new Map(); }
+const lineOf = b => b.dataset.say || b.closest(".ex").querySelector(".x").textContent;
+function speak(text, b) { // 先放录好的；没有录音或放不出来，再用设备的朗读
+  hush(); if (!SITE.voice) return synth(text, b);
+  const me = voice = {}; let done = false; const fail = () => { if (done || voice !== me) return; done = true; clip.pause(); synth(text, b); };
+  clip.src = ready.get(text) || clipUrl(text); clip.onplaying = () => done = true; clip.onerror = fail; clip.play().catch(fail); setTimeout(fail, 5000);
+}
+function hush() { clip.pause(); if (canSpeak && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); }
+function synth(text, b) { // 浏览器自带的朗读。先用好听的声音，读不出来就换成设备里自带的，再不行才在按钮上说明
+  const all = !canSpeak ? [] : speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)), best = l => ["en-GB", "en-US", "en"].map(k => l.find(v => v.lang.replace("_", "-").startsWith(k))).find(Boolean);
   const own = best(all.filter(v => v.localService)), tries = [best(all), own].filter((v, i, a) => v && a.indexOf(v) === i); if (!tries.length) tries.push(null);
   const old = b.textContent, me = voice = {}, no = () => { b.textContent = "没有声音，稍后再试"; b.disabled = true; setTimeout(() => { b.textContent = old; b.disabled = false; }, 3000); };
+  if (!canSpeak) return no();
   const go1 = () => {
     if (voice !== me) return; if (!tries.length) return no();
     const v = tries.shift(), u = me.u = new SpeechSynthesisUtterance(text); let on = false, over = false; u.lang = v ? v.lang : "en-GB"; if (v) u.voice = v; u.rate = .9;
@@ -137,11 +151,11 @@ function speak(text, b) { // 浏览器自带的朗读。先用好听的声音，
 const LOOKS = [["all", "都显示"], ["zh", "看中文想英文"], ["en", "看英文想中文"]]; let look = "all";
 const lookBar = (now = look) => `<div class="looks" role="group" aria-label="例句怎么看">${LOOKS.map(([k, t]) => `<button data-lk="${k}" aria-pressed="${k === now}">${t}</button>`).join("")}</div>`;
 const sentence = s => `<button class="veil ve" data-open>先想英文，再点开</button><div class="x en" tabindex="-1">${star(s.e)}</div><button class="veil vz" data-open>先想中文，再点开</button><div class="z" tabindex="-1">${esc(s.z)}</div>`;
-const sayIt = canSpeak ? '<button class="say" data-sx>朗读例句</button>' : "";
+const sayIt = canSay ? '<button class="say" data-sx>朗读例句</button>' : "";
 const mean = p => `<span class="mean">${esc(p).replace(/（[^）]*[A-Za-z~][^）]*）/g, m => `<span class="enp">${m}</span>`)}</span><span class="hid">这个意思先遮住</span>`; // 看中文想英文时，括号里的英文也遮住
 function wordCard(w, bar = true, now = look) {
   const wide = innerWidth >= 900 || now !== "all";
-  return `<div class="wc" data-look="${now}"><div class="wordline"><h1 class="en">${w.w}</h1><span class="ipa">${ipa(w)}</span>${canSpeak ? `<button class="btn small line" data-say="${w.w}">朗读</button>` : ""}<button class="veil vw" data-word>单词也先遮住，点开看</button></div><div class="der">${esc(w.der)}</div>${bar ? lookBar(now) : ""}<div class="senses">${w.s.map((s, i) => `<details class="ex" ${wide || !i ? "open" : ""}><summary>${w.s.length > 1 ? `<span class="nth">${i + 1}.</span>` : ""}${mean(s.p)}</summary>${sentence(s)}${s.n || s.src ? `<div class="s">${s.n ? "知识点：" + esc(s.n) + "　" : ""}${s.src}</div>` : ""}${sayIt}</details>`).join("")}</div></div>`;
+  return `<div class="wc" data-look="${now}"><div class="wordline"><h1 class="en">${w.w}</h1><span class="ipa">${ipa(w)}</span>${canSay ? `<button class="btn small line" data-say="${w.w}">朗读</button>` : ""}<button class="veil vw" data-word>单词也先遮住，点开看</button></div><div class="der">${esc(w.der)}</div>${bar ? lookBar(now) : ""}<div class="senses">${w.s.map((s, i) => `<details class="ex" ${wide || !i ? "open" : ""}><summary>${w.s.length > 1 ? `<span class="nth">${i + 1}.</span>` : ""}${mean(s.p)}</summary>${sentence(s)}${s.n || s.src ? `<div class="s">${s.n ? "知识点：" + esc(s.n) + "　" : ""}${s.src}</div>` : ""}${sayIt}</details>`).join("")}</div></div>`;
 }
 function setLook(k) { // 再点一次同一种，就重新遮住
   look = k; document.querySelectorAll("[data-lk]").forEach(b => b.setAttribute("aria-pressed", b.dataset.lk === k));
@@ -151,14 +165,13 @@ function setLook(k) { // 再点一次同一种，就重新遮住
 addEventListener("click", e => {
   const b = e.target.closest?.("[data-lk],[data-say],[data-sx],[data-open],[data-word]"); if (!b) return; const d = b.dataset;
   if ("lk" in d) { hush(); setLook(d.lk); }
-  else if ("say" in d) speak(d.say, b);
-  else if ("sx" in d) speak(b.closest(".ex").querySelector(".x").textContent, b);
+  else if ("say" in d || "sx" in d) speak(lineOf(b), b);
   else { const x = b.closest(".ex"); b.closest(".wc")?.classList.add("seen"); if (x) { x.classList.add("open"); x.querySelector(b.matches(".ve") ? ".x" : ".z").focus({ preventScroll: true }); } }
 });
 function peek(d, name) {
   const w = d.words.find(x => x.w === name);
   show(`<div class="study"><article class="card">${wordCard(w)}</article></div><div class="dock"><button class="btn" id="ok">回到今日</button></div>`, true);
-  $("#ok").onclick = () => go("today");
+  $("#ok").onclick = () => go("today"); warm();
 }
 function startLearn(d) {
   const g = G(d); S = { kind: "learn", d, blocks: [...new Set(d.words.map(w => w.c))].map(c => d.words.filter(w => w.c === c && !g.known[w.w])).filter(b => b.length) };
@@ -173,7 +186,7 @@ function learnCard() {
   const w = S.words[S.i], last = S.i === S.words.length - 1;
   show(`<div class="study">${swim(w.c, S.i + 1, S.words.length)}<article class="card">${wordCard(w, true, "all")}</article><button class="quit">先停一下，进度会保留</button></div><div class="dock"><button class="btn" id="ok">${last ? `测一测这 ${S.words.length} 个` : "下一个词"}</button></div>`, true);
   $(".quit").onclick = () => go("today");
-  $("#ok").onclick = () => { if (last) quiz(S.words); else { S.i++; learnCard(); } };
+  $("#ok").onclick = () => { if (last) quiz(S.words); else { S.i++; learnCard(); } }; warm();
 }
 function startReview(d) { S = { kind: "review", d }; quiz(d.words.filter(w => !G(d).cur[w.w])); }
 function quiz(words) { S.q = shuffle(words); S.n = words.length; S.ok = 0; S.tried = {}; combo = 0; question(); }
@@ -203,7 +216,7 @@ function answer(w, opts, i) {
   } else { combo = 0; S.q.splice(Math.min(3, S.q.length), 0, w); }
   save();
   const s = w.s[Math.random() * w.s.length | 0], word = right ? PRAISE[Math.random() * PRAISE.length | 0] : "没关系，过一会儿再见它一次";
-  $("#fb").innerHTML = `<div class="fb"><strong class="${right ? "g" : "b"}">${word}</strong><div class="ex" data-look="${right ? look : "all"}">${sentence(s)}${sayIt}</div>${lookBar(right ? look : "all")}</div>`; $("#say").textContent = word;
+  $("#fb").innerHTML = `<div class="fb"><strong class="${right ? "g" : "b"}">${word}</strong><div class="ex" data-look="${right ? look : "all"}">${sentence(s)}${sayIt}</div>${lookBar(right ? look : "all")}</div>`; $("#say").textContent = word; warm();
   $("#app").append(mk(`<div class="dock"><button class="btn" id="ok">${got === null ? "继续" : "漂来一个瓶子，打开看看"}</button></div>`));
   const on = () => S.q.length ? question() : endQuiz(); $("#ok").onclick = () => got === null ? on() : openBottle(got, true, on); $("#ok").focus({ preventScroll: true });
   const r = $("#fb").getBoundingClientRect(); if (r.bottom > innerHeight - 90) scrollBy({ top: r.bottom - innerHeight + 100, behavior: "smooth" });
