@@ -40,24 +40,47 @@ function reward() {
   if (combo % 5 === 0) { bubbles(16); flash(`连对 ${combo} 个`); tone([659, 784, 1047]); }
   // 漂流瓶：什么时候来不固定，但每天最多两个，收齐为止
   st.dry++;
-  const left = BOTTLES.map((_, i) => i).filter(i => !st.bottles.includes(i));
+  const left = BOTTLES.map((_, i) => i).filter(i => !st.bottles.includes(i) && !/^(lapse|round)$/.test(BOTTLES[i][2])); // 忘记和每一轮的瓶子另有来的时候
   if (left.length && (D().b || 0) < 2 && st.dry > 4 && (Math.random() < .1 || st.dry >= 18)) { st.dry = 0; D().b = (D().b || 0) + 1; const i = left[Math.random() * left.length | 0]; st.bottles.push(i); st.at[i] = TODAY; return i; }
   return null;
 }
-function openBottle(i, fresh, then) { // 刚捞到时只有“收好”；在观览室里可以前后翻
-  const d = $("#dlg"), [t, x, kind] = BOTTLES[i], own = shelfOrder(), n = own.indexOf(i);
-  d.innerHTML = `${bottle(kind)}<h2>${esc(t)}</h2><p>${esc(x)}</p><small>${fresh ? "已放进观览室" : `${KIND[kind][0]}${st.at[i] ? `，${cn(st.at[i])}捞到` : ""}`}</small><div class="acts">${fresh || own.length < 2 ? "" : '<button class="btn small line" data-go="-1">上一个</button><button class="btn small line" data-go="1">下一个</button>'}<button class="btn small" data-x>收好</button></div>`;
-  d.querySelector("[data-x]").onclick = () => d.close();
+function mine(i) { // 信里写这个学生自己的进展，只用真实记录，不提忘过什么：[英文, 中文]
+  if (BOTTLES[i][2] !== "lapse") return null; const on = st.at[i] || TODAY, k = on === TODAY && toGo[i], n = DAYS.reduce((a, d) => a + (G(d).learned && G(d).learned <= on ? d.words.length : 0), 0), s = on === TODAY ? wholeCount() : 0; if (!n) return null;
+  return [`${on === TODAY ? "So far you have" : "By the day this bottle came, you had"} learned <b>${n} words</b>${s ? ` and can write <b>${s} whole sentence${s > 1 ? "s" : ""}</b> on your own` : ""}.${k ? ` The one you just practised: <b>${k} review${k > 1 ? "s" : ""} to go</b>.` : ""}`, `${on === TODAY ? "到今天，你" : "这个瓶子漂来时，你"}已经学了 <b>${n} 个词</b>${s ? `，能自己写出 <b>${s} 句</b>完整的英文` : ""}。${k ? `刚练的这个，<b>还差 ${k} 次复习</b>。` : ""}`];
+}
+function letter(i, zh) { // 瓶子里的信：英文为主，点“中文”在原处换成中文
+  const [t, x, kind, en = {}] = BOTTLES[i], m = mine(i), year = en.by?.match(/\d{4}$/)?.[0], hero = zh ? en.z || t : en.y || en.t || t, head = zh ? t : en.t || t, body = zh ? x : en.x || x, c = zh || !en.t ? "" : " en";
+  return `<div class="shore s${i % 4}" aria-hidden="true">${bottle(kind)}<svg class="surf" viewBox="0 0 400 40" preserveAspectRatio="none"><path d="M0 16C34 4 66 4 100 16S166 28 200 16 266 4 300 16 366 28 400 16V40H0Z"/><path d="M0 26C34 16 66 16 100 26S166 36 200 26 266 16 300 26 366 36 400 26V40H0Z"/></svg></div>
+  <div class="page2">${year ? `<span class="stamp" aria-hidden="true">${year}</span>` : ""}<h2 class="hero${c}">${esc(hero)}</h2>${m ? `<p class="mine${c}">${m[zh ? 1 : 0]}</p>` : ""}<p class="tale${c}">${hero === head ? "" : `<b>${esc(head)}${zh ? "。" : ". "}</b>`}${esc(body)}</p>${en.by ? `<small>${esc(en.by)}</small>` : ""}</div>`;
+}
+const toGo = {}; let adrift = [], tip = ""; // 漂来了还没收好的瓶子；tip：say 冒出一句话，open 打开了信
+function drift(i, left) { // left：这个词或这一句还差几次复习
+  if (left) toGo[i] = left; // 小瓶子停在顶栏，旁边冒出一句话；到下一题自己收起。已经放进观览室，不点开也不会丢
+  adrift.unshift(i); tip = "say"; tone([784, 988]); floatTip(true); $("#say").textContent = "漂来一个瓶子";
+}
+function floatTip(fresh, zh) {
+  $("#drift")?.remove(); if (!adrift.length) return; const i = adrift[0], [t, , kind, en = {}] = BOTTLES[i];
+  const box = mk(`<aside id="drift" class="${tip}${fresh ? " fresh" : ""}"><button class="bob" aria-expanded="${tip === "open"}" aria-label="漂来的瓶子，${tip === "open" ? "收起" : "打开看看"}">${bottle(kind)}</button>${tip === "say" ? `<button class="puff"><span class="en">${esc(en.y || en.t || t)}</span><small>${esc(en.z || t)}</small></button>` : ""}${tip === "open" ? `<div class="note" role="region" aria-label="瓶子里的信">${letter(i, zh)}<div class="acts"><button class="btn small line" data-zh>${zh ? "English" : "中文"}</button><button class="btn small" data-x>收好</button></div></div>` : ""}</aside>`);
+  const set = v => { tip = v; floatTip(); }; $("#bar .name").after(box);
+  box.querySelector(".bob").onclick = () => set(tip === "open" ? "" : "open"); if (tip === "say") box.querySelector(".puff").onclick = () => set("open");
+  if (tip !== "open") return; box.querySelector("[data-zh]").onclick = () => { floatTip(false, !zh); $("#drift [data-zh]").focus(); };
+  box.querySelector("[data-x]").onclick = () => { adrift.shift(); set(""); }; box.onkeydown = e => { if (e.key === "Escape") set(""); };
+}
+function openBottle(i, solo, zh) { // 观览室里看瓶子，可以前后翻；solo 只看这一个
+  const d = $("#dlg"), own = shelfOrder(), n = own.indexOf(i), kind = BOTTLES[i][2]; adrift = adrift.filter(x => x !== i); floatTip();
+  d.innerHTML = `${letter(i, zh)}<small class="when">${KIND[kind][0]}${st.at[i] ? `，${cn(st.at[i])}捞到` : ""}</small><div class="acts">${solo || own.length < 2 ? "" : '<button class="btn small line" data-go="-1">上一个</button><button class="btn small line" data-go="1">下一个</button>'}<button class="btn small line" data-zh>${zh ? "English" : "中文"}</button><button class="btn small" data-x>关上</button></div>`;
+  d.querySelector("[data-x]").onclick = () => d.close(); d.querySelector("[data-zh]").onclick = () => { openBottle(i, solo, !zh); d.querySelector("[data-zh]").focus(); };
   d.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { openBottle(own[(n + +b.dataset.go + own.length) % own.length]); d.querySelector(`[data-go="${b.dataset.go}"]`).focus(); });
-  d.onclose = then || null; if (!d.open) d.showModal(); if (fresh) { d.querySelector("[data-x]").focus(); tone([784, 988, 1175]); }
+  if (!d.open) d.showModal(); d.scrollTop = 0;
 }
 const shelfOrder = () => Object.keys(KIND).flatMap(k => BOTTLES.map((_, i) => i).filter(i => BOTTLES[i][2] === k && st.bottles.includes(i)));
 
 /* ---------- 漂流瓶观览室 ---------- */
+const COME = { lapse: "练习时会随机漂来", round: "例句第一次写对新的一轮时漂来" };
 function room() {
   const shelf = k => { const all = BOTTLES.map((_, i) => i).filter(i => BOTTLES[i][2] === k), own = all.filter(i => st.bottles.includes(i));
-    return `<section class="rack"><h2>${KIND[k][0]} <span>${own.length} / ${all.length}</span></h2><div class="racks">${own.map(i => `<button class="jar" data-b="${i}">${bottle(k)}<b>${esc(BOTTLES[i][0])}</b></button>`).join("")}${all.slice(own.length).map(() => `<div class="jar no">${bottle(k)}<span>还在海上</span></div>`).join("")}</div></section>`; };
-  show(`<div class="desk"><article class="page room"><div class="cover"><div><h1>漂流瓶观览室</h1><p>${st.bottles.length ? `收到 ${st.bottles.length} 个，还有 ${BOTTLES.length - st.bottles.length} 个在海上。点开瓶子就能看。` : "还没有收到瓶子。答对单词时，会不定时漂来一个。"}</p></div>${whale("#4D6BFE", "#3350DB", true)}</div>${waves}${Object.keys(KIND).filter(k => BOTTLES.some(b => b[2] === k)).map(shelf).join("")}</article></div>`);
+    return `<section class="rack"><h2>${KIND[k][0]} <span>${own.length} / ${all.length}</span></h2><div class="racks">${own.map(i => `<button class="jar" data-b="${i}">${bottle(k)}<b class="${BOTTLES[i][3] ? "en" : ""}">${esc(BOTTLES[i][3]?.t || BOTTLES[i][0])}</b></button>`).join("")}${COME[k] ? own.length < all.length ? `<div class="jar no">${bottle(k)}<span>${COME[k]}</span></div>` : "" : all.slice(own.length).map(() => `<div class="jar no">${bottle(k)}<span>还在海上</span></div>`).join("")}</div></section>`; };
+  show(`<div class="desk"><article class="page room"><div class="cover"><div><h1>漂流瓶观览室</h1><p>${st.bottles.length ? `收到 ${st.bottles.length} 个，还有 ${BOTTLES.length - st.bottles.length} 个在海上。点开瓶子就能看。` : "还没有收到瓶子。背单词、练例句时，都可能漂来一个。"}</p></div>${whale("#4D6BFE", "#3350DB", true)}</div>${waves}${Object.keys(KIND).filter(k => BOTTLES.some(b => b[2] === k)).map(shelf).join("")}</article></div>`);
   document.querySelectorAll("[data-b]").forEach(b => b.onclick = () => openBottle(+b.dataset.b));
 }
 
@@ -67,11 +90,11 @@ function bar() {
   const tabs = [["today", "今日"], ["paper", "单词纸"], ["room", "漂流瓶"], ["sea", "进度"]];
   $("#bar").innerHTML = `<span class="name">${NAME} 单词海</span><nav aria-label="页面">${tabs.map(([k, t]) => `<button data-v="${k}" ${k === (view === "zoo" ? "sea" : view) ? 'aria-current="page"' : ""}>${t}</button>`).join("")}</nav><button class="tool" id="snd" aria-pressed="${st.sound}">声音：${st.sound ? "开" : "关"}</button>`;
   $("#bar").querySelectorAll("[data-v]").forEach(b => b.onclick = () => go(b.dataset.v));
-  $("#snd").onclick = () => { st.sound = !st.sound; save(); bar(); tone([659]); };
+  $("#snd").onclick = () => { st.sound = !st.sound; save(); bar(); tone([659]); }; floatTip();
 }
 function show(html, busy = false) {
   voice = null; hush(); cool(); document.body.classList.toggle("busy", busy); $("#paper").hidden = true;
-  $("#app").innerHTML = html; bar(); scrollTo(0, 0); $("#app").focus({ preventScroll: true });
+  tip = ""; $("#app").innerHTML = html; bar(); scrollTo(0, 0); $("#app").focus({ preventScroll: true });
 }
 function go(v) { view = v; S = null; combo = 0; ({ today: home, paper, room, sea, zoo })[v](); }
 
@@ -87,22 +110,28 @@ function home() {
   const before = TODAY < DAYS[0].date;
   const left = due.reduce((a, d) => a + d.words.length - Object.keys(G(d).cur).length, 0) + (nw ? nw.words.length - Object.keys(G(nw).known).length : 0);
   const did = t.n + t.r, pct = did + left ? did / (did + left) : 0;
-  let tasks = due.map((d, i) => `<div class="task"><div><b>复习 ${cn(d.date)}的 ${d.words.length} 个词</b><small>第 ${G(d).rounds.length + 1} 轮，共 7 轮${Object.keys(G(d).cur).length ? `，已完成 ${Object.keys(G(d).cur).length} 个` : ""}</small></div><button class="btn small ${i ? "line" : ""}" data-r="${d.date}">开始复习</button></div>`).join("");
+  let tasks = due.map((d, i) => `<div class="task"><div><b>复习 ${cn(d.date)}的 ${d.words.length} 个词</b><small>${more(ROUNDS.length - G(d).rounds.length)}${Object.keys(G(d).cur).length ? `，已完成 ${Object.keys(G(d).cur).length} 个` : ""}</small></div><button class="btn small ${i ? "line" : ""}" data-r="${d.date}">开始复习</button></div>`).join("");
   if (nw) { const k = Object.keys(G(nw).known).length; tasks += `<div class="task"><div><b>学 ${nw.words.length} 个新词</b><small>${k ? `已学会 ${k} 个` : "分四小段，每段学完马上测"}</small></div><button class="btn small ${due.length ? "line" : ""}" id="learn">${k ? "接着学" : "开始学"}</button></div>`; }
   if (before) tasks = `<div class="task"><div><b>${cn(DAYS[0].date)}开始第一天</b><small>可以先体验一遍，不计入正式进度</small></div><button class="btn small" id="try">先体验</button></div>`;
-  else if (!due.length && !nw) tasks = `<div class="task"><div><b class="fin">${t.done ? "今天的任务都完成了" : "今天没有安排"}</b><small>${nextUp()}</small></div>${t.done ? '<button class="btn small line" id="again">${SEND}</button>' : ""}</div>`;
+  else if (!due.length && !nw) tasks = `<div class="task"><div><b class="fin">${t.done ? "今天的任务都完成了" : "今天没有安排"}</b><small>${nextUp()}</small></div>${t.done ? `<button class="btn small line" id="again">${SEND}</button>` : ""}</div>`;
+  const dr = before ? [] : drillToday(), dl = dayLog(TODAY);
+  if (!before && !due.length && !nw && !t.done && t.n + t.r) tasks = `<div class="task"><div><b class="fin">今天的单词都练完了</b><small>可以打卡了</small></div><button class="btn small ${dr.length ? "line" : ""}" id="done">打卡</button></div>`;
+  if (dr.length || dl[0]) tasks += `<div class="task"><div><b class="${dr.length ? "" : "fin"}">${dr.length ? `练 ${dr.length} 句例句` : `例句${drillLine(dl)}`}</b><small>${dr.length ? `${dl[0] ? `今天已练 ${dl[0]} 句。` : "看中文写英文。"}没练完也能打卡` : "明天接着练"}</small></div>${dr.length ? `<button class="btn small ${due.length || nw ? "line" : ""}" id="drill">${dl[0] ? "接着练" : "开始练"}</button>` : ""}</div>`;
+  const at = drillStages(), begun = at.reduce((a, b) => a + b);
   const n = s.total + (t.done ? 0 : 1);
   show(`<div class="desk home"><article class="page"><div class="cover"><div><h1>第 ${n} 天</h1><p>${cn(TODAY)} ${week(TODAY)}${EXAM ? `<br>距考试约 ${gapDay(TODAY, EXAM)} 天` : ""}<br>本周在读${shown.book}</p></div>${whale("#4D6BFE", "#3350DB", true)}</div>${waves}
   ${tasks}<div class="groups">${groupsHtml(shown, "button")}</div></article>
   <aside class="rail"><section class="sea"><span>今天潜到</span><b>${did * 10} 米</b><span>${left ? `还差 ${left} 个词到底` : did ? "到底了" : ""}</span><i class="rope"></i><div class="whalepos">${whale("#A9BDFF", "#7F9BFF")}</div></section>
   <section class="plain"><h3>连续打卡 <span>${s.n} 天</span></h3><p>${s.pass ? `有 ${s.pass} 张休息券，漏一天不会断。` : "每连续 7 天得一张休息券，漏一天也不会断。"}</p></section>
+  ${begun ? `<section class="plain"><h3>例句 <span>记住 ${at[5]} 句</span></h3><p>开始练了 ${begun} 句，能整句默写 ${wholeCount()} 句。</p><button class="btn small line" id="tosea">看走到哪里</button></section>` : ""}
   <section class="plain"><h3>海洋伙伴 <span>${st.pets.length} / ${albumSize()}</span></h3><p>${petNext()}</p>${petShelf(6)}<button class="btn small line" id="tozoo">看图鉴</button></section>
-  <section class="plain"><h3>漂流瓶 <span>${st.bottles.length} / ${BOTTLES.length}</span></h3><p>答题时会不定时漂来，里面是书和单词的小故事。</p><button class="btn small line" id="toroom">去观览室</button></section></aside></div>`);
+  <section class="plain"><h3>漂流瓶 <span>${st.bottles.length} / ${BOTTLES.length}</span></h3><p>背单词、练例句时会不定时漂来。</p><button class="btn small line" id="toroom">去观览室</button></section></aside></div>`);
   const w = $(".sea .whale"); w.style.top = "14px"; requestAnimationFrame(() => requestAnimationFrame(() => w.style.top = 14 + pct * 160 + "px"));
   document.querySelectorAll("[data-r]").forEach(b => b.onclick = () => startReview(byDate(b.dataset.r)));
   document.querySelectorAll("[data-w]").forEach(b => b.onclick = () => peek(shown, b.dataset.w));
   $("#toroom").onclick = () => go("room"); $("#tozoo").onclick = () => go("zoo"); petClicks();
   if ($("#learn")) $("#learn").onclick = () => startLearn(nw);
+  if ($("#drill")) $("#drill").onclick = startDrill; if ($("#done")) $("#done").onclick = finish; if ($("#tosea")) $("#tosea").onclick = () => go("sea");
   if ($("#again")) $("#again").onclick = e => share(e.target);
   if ($("#try")) $("#try").onclick = () => location.search = "?today=" + DAYS[0].date;
 }
@@ -199,7 +228,7 @@ function options(w) { // 干扰项不选意思有重叠的词，避免出现两�
   return shuffle([w, ...[...ok, ...rest].slice(0, 3)]);
 }
 function question() {
-  const w = S.q[0], opts = options(w), title = S.kind === "learn" ? w.c + "，小测" : `${cn(S.d.date)}的词，第 ${G(S.d).rounds.length + 1} 轮`;
+  const w = S.q[0], opts = options(w), title = S.kind === "learn" ? w.c + "，小测" : `${cn(S.d.date)}的词，${more(ROUNDS.length - G(S.d).rounds.length)}`;
   show(`<div class="study">${swim(title, S.ok, S.n)}<article class="card"><div class="ask"><h1 class="en">${w.w}</h1><span class="ipa">${ipa(w)}</span></div><div class="opts">${opts.map((o, i) => `<button class="opt" data-i="${i}">${esc(hint(o))}</button>`).join("")}<button class="opt" data-i="-1">想不起来</button></div><div id="fb"></div></article><button class="quit">先停一下，进度会保留</button></div>`, true);
   $(".quit").onclick = () => go("today");
   document.querySelectorAll(".opt").forEach(b => b.onclick = () => answer(w, opts, +b.dataset.i));
@@ -208,7 +237,7 @@ function answer(w, opts, i) {
   const right = opts[i] === w, first = !S.tried[w.w], t = D(); let got = null;
   S.tried[w.w] = 1; S.q.shift();
   document.querySelectorAll(".opt").forEach(b => { b.disabled = true; const k = +b.dataset.i; if (opts[k] === w) b.classList.add("right"); else if (k === i) b.classList.add("miss"); });
-  if (first) { t.tot++; if (right) t.ok++; else { st.wrong[w.w] = (st.wrong[w.w] || 0) + 1; if (!t.hard.includes(w.w)) t.hard.push(w.w); } }
+  if (first) { t.tot++; if (right) t.ok++; else { st.wrong[w.w] = (st.wrong[w.w] || 0) + 1; if (!t.hard.includes(w.w)) t.hard.push(w.w); got = lapse(); } }
   if (right) {
     S.ok++; if (S.kind === "learn") { G(S.d).known[w.w] = 1; t.n++; meet(); } else { G(S.d).cur[w.w] = 1; t.r++; }
     $(".swim .fill").style.width = S.ok / S.n * 100 + "%"; $(".swim .row span:last-child").textContent = `${S.ok} / ${S.n}`; $(".swim .track > div:last-child").style.left = `clamp(30px,${S.ok / S.n * 100}%,calc(100% - 20px))`;
@@ -217,8 +246,8 @@ function answer(w, opts, i) {
   save();
   const s = w.s[Math.random() * w.s.length | 0], word = right ? PRAISE[Math.random() * PRAISE.length | 0] : "没关系，过一会儿再见它一次";
   $("#fb").innerHTML = `<div class="fb"><strong class="${right ? "g" : "b"}">${word}</strong><div class="ex" data-look="${right ? look : "all"}">${sentence(s)}${sayIt}</div>${lookBar(right ? look : "all")}</div>`; $("#say").textContent = word; warm();
-  $("#app").append(mk(`<div class="dock"><button class="btn" id="ok">${got === null ? "继续" : "漂来一个瓶子，打开看看"}</button></div>`));
-  const on = () => S.q.length ? question() : endQuiz(); $("#ok").onclick = () => got === null ? on() : openBottle(got, true, on); $("#ok").focus({ preventScroll: true });
+  $("#app").append(mk(`<div class="dock"><button class="btn" id="ok">继续</button></div>`));
+  const on = () => S.q.length ? question() : endQuiz(); $("#ok").onclick = on; $("#ok").focus({ preventScroll: true }); if (got !== null) drift(got, ROUNDS.length - (S.kind === "learn" ? 0 : G(S.d).rounds.length + 1));
   const r = $("#fb").getBoundingClientRect(); if (r.bottom > innerHeight - 90) scrollBy({ top: r.bottom - innerHeight + 100, behavior: "smooth" });
 }
 function endQuiz() {
@@ -229,17 +258,110 @@ function endQuiz() {
     return stage(`“${c}”学完了`, `潜到 ${D().n * 10 + D().r * 10} 米。这一天的新词学会了 ${k} / ${S.d.words.length} 个。`, `接着学“${S.blocks[0][0].c}”`, nextBlock);
   }
   const g = G(S.d); g.rounds.push(TODAY); g.cur = {}; save(); const k = g.rounds.length;
-  stage(k === 7 ? "这组词沉到海底了" : `这组词沉到第 ${k} 层`, k === 7 ? `${cn(S.d.date)}的 ${S.d.words.length} 个词，七轮复习全部完成。` : `下一轮在 ${cn(dueDate(S.d))}。`, "继续", afterTask);
+  stage(k === 7 ? "这组词沉到海底了" : `这组词沉到第 ${k} 层`, k === 7 ? `${cn(S.d.date)}的 ${S.d.words.length} 个词，七轮复习全部完成。` : `${more(ROUNDS.length - k)}，下次在 ${cn(dueDate(S.d))}。`, "继续", afterTask);
 }
 function stage(h, p, btn, f) { show(`<div class="study"><article class="card stage">${whale("#4D6BFE", "#3350DB", true)}<h1>${h}</h1><p>${p}</p></article><button class="quit">回到今日，先休息一下</button></div><div class="dock"><button class="btn" id="ok">${btn}</button></div>`, true); $("#ok").onclick = f; $(".quit").onclick = () => go("today"); }
-function afterTask() { S = null; if (dueGroups().length || newGroup()) return go("today"); finish(); }
+function afterTask() {
+  S = null; if (dueGroups().length || newGroup()) return go("today"); const n = D().done ? 0 : drillToday().length; if (!n) return finish();
+  stage("单词都练完了", `还有 ${n} 句例句，看中文写英文。今天不练也能打卡。`, "练例句", startDrill); $(".quit").textContent = "先打卡，例句以后再练"; $(".quit").onclick = finish;
+}
+
+/* ---------- 例句练习：看中文写英文，提示一轮比一轮少 ---------- */
+const plain = s => s.replace(/\*/g, ""), wordsOf = s => s.replace(/[‘’]/g, "'").replace(/[-–—]/g, " ").split(/\s+/).map(w => w.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "")).filter(Boolean);
+const same = w => w.toLowerCase().replace(/our/g, "or").replace(/is(e|ed|es|ing|ation|ations)$/, "iz$1").replace(/(.{3}[aeiou]l)l(ed|ing|er|ment|ments|s)?$/, "$1$2").replace(/([^aeiou])re$/, "$1er").replace(/([^aeiou])red$/, "$1ered").replace(/^grey/, "gray").replace(/programme/, "program"); // 英式、美式拼写都算对
+function near(a, b) { // 只差一个字母，或者两个相邻字母写反
+  a = a.toLowerCase(); b = b.toLowerCase(); if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++; let j = 0; while (j < Math.min(a.length, b.length) - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  const x = a.slice(i, a.length - j), y = b.slice(i, b.length - j); return x.length < 2 && y.length < 2 || x.length === 2 && x === y[1] + y[0];
+}
+function compare(mine, want) { // 把学生写的和原句逐词对齐；ok 对，near 拼写差一点，miss 错或漏，more 多写
+  const a = wordsOf(mine), b = wordsOf(want), cost = (x, y) => same(x) === same(y) ? 0 : near(x, y) ? .4 : 1, T = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => i ? j ? 0 : i : j));
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) T[i][j] = Math.min(T[i - 1][j - 1] + cost(a[i - 1], b[j - 1]), T[i - 1][j] + 1, T[i][j - 1] + 1);
+  const A = a.map(w => [w, "more"]), W = b.map(w => [w, "miss"]); let i = a.length, j = b.length, bad = 0;
+  while (i || j) {
+    if (i && j && Math.abs(T[i][j] - T[i - 1][j - 1] - cost(a[i - 1], b[j - 1])) < 1e-9) { const c = cost(a[i - 1], b[j - 1]), k = !c ? "ok" : c < 1 ? "near" : "miss"; A[i - 1][1] = W[j - 1][1] = k; if (k === "miss") bad++; i--; j--; }
+    else { bad++; if (i && Math.abs(T[i][j] - T[i - 1][j] - 1) < 1e-9) i--; else j--; }
+  }
+  return { A, W, bad };
+}
+function blanks(x, l) { // 这一轮要写的几段；整句默写时返回 null
+  const e = plain(x.s.e); if (l > 2) return null;
+  if (!l) { const [a, w] = x.s.e.split("*"); return [[a.length, w]]; }
+  return (l === 1 ? [x.chunk] : x.hide).map(t => [e.indexOf(t), t]).sort((a, b) => a[0] - b[0]);
+}
+function judge(x, l, got) {
+  const want = blanks(x, l)?.map(b => b[1]) || [plain(x.s.e)], cmp = want.map((t, i) => compare(got[i] || "", t)), typed = wordsOf(got.join(" ")).join("").length > 1;
+  let right = cmp.every(c => !c.bad && c.W.every(w => w[1] === "ok"));
+  if (l > 2) { // 整句：关键搭配要对，其余最多错两个词，短句最多一个
+    const W = cmp[0].W, c = wordsOf(x.chunk), at = W.findIndex((_, i) => c.every((w, k) => W[i + k]?.[0] === w));
+    right = cmp[0].bad <= (W.length > 10 ? 2 : 1) && W.slice(at, at + c.length).every(w => w[1] !== "miss");
+  }
+  const all = cmp.flatMap(c => c.W); return { right, typed, cmp, half: all.filter(w => w[1] !== "miss").length / all.length };
+}
+const marks = list => list.map(([w, k]) => k === "ok" ? esc(w) : `<${k === "near" ? "u" : "mark"}>${esc(w)}</${k === "near" ? "u" : "mark"}>`).join(" ");
+/* 没想起来时说的话：[题目, 说明, 出处]。只写有研究支持的 */
+const CHEER = [["离记住又近了一步", "你先想了一遍，再看答案。比起直接看答案，这样记得更牢。", "科内尔、海斯和比约克，2009"], ["不是从零开始", "学过的内容，再学一遍比第一次省工夫。", "艾宾浩斯，1885"], ["错得有用", "先答错，再得到纠正，对学习有好处。", "梅特卡夫，2017"], ["想得吃力，正是练它的好时候", "快想不起来的时候再想起，会存得更牢。", "比约克夫妇，1992，记忆的两种强度理论"]];
+function cheer(r, out, l) {
+  if (!r.typed) return ["先看看答案", "下次试着写一点。写错也没关系，先试再看答案，比直接看答案记得牢。", "科内尔、海斯和比约克，2009"];
+  if (out.down) return ["下次多给你一点提示", "提示先多后少，直到自己写出来。研究里也这样帮人记住很难的词。", "费克特和本杰明，2018"];
+  if (l === 4) return ["只差最后一次复习", "前面四轮没有白练。学过的内容，再学一遍比全新的快。", "纳尔逊，1978"];
+  if (r.half >= .5) return ["就差一点", "你已经想起了一大半。差一点想起来的时候，人往往还记得它的一部分。", "布朗和麦克尼尔，1966"];
+  return CHEER[S.cheer++ % CHEER.length];
+}
+const more = n => `还差 ${n} 次复习`;
+const jarsOf = kind => BOTTLES.map((_, i) => i).filter(i => BOTTLES[i][2] === kind);
+function takeJar(i) { if (i === undefined || st.bottles.includes(i)) return null; st.bottles.push(i); st.at[i] = TODAY; return i; }
+function lapse() { // 单词和例句没想起来的次数攒够了，随机漂来一个：头两个攒 5 到 10 次，以后攒 15 到 40 次；每天最多一个
+  const all = jarsOf("lapse"), own = all.filter(i => st.bottles.includes(i)), [min, max] = own.length < 2 ? [5, 10] : [15, 40];
+  st.ms = (st.ms || 0) + 1; if (st.ms < min || st.ms < max && Math.random() > 1.5 / min || own.some(i => st.at[i] === TODAY)) return null;
+  st.ms = 0; return takeJar(all.find(i => !own.includes(i)));
+}
+function startDrill() { S = { kind: "drill", q: shuffle(drillToday()), i: 0, cheer: Math.random() * 4 | 0, was: [...dayLog(TODAY)] }; if (!S.q.length) return go("today"); drillCard(); }
+function drillCard(again = false) {
+  const x = S.q[S.i], l = again ? S.l : st.dr[x.k]?.l || 0, e = plain(x.s.e), bl = blanks(x, l), box = i => `<input class="gap en" aria-label="第 ${i + 1} 处空" lang="en" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">`;
+  S.l = l; let body = "", p = 0; bl?.forEach(([at, t], i) => { body += esc(e.slice(p, at)) + box(i); p = at + t.length; }); if (bl) body += esc(e.slice(p));
+  show(`<div class="study">${swim(again ? "再写一遍" : `例句，${more(5 - l)}`, S.i + 1, S.q.length)}<article class="card"><form id="dr"><p class="zh">${esc(x.s.z)}</p>${bl ? `<div class="cloze en">${body}</div>` : '<textarea class="whole en" aria-label="写出整句英文" placeholder="写出整句英文" lang="en" rows="3" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>'}<div class="acts" style="margin-top:22px"><button class="btn">写好了</button></div></form>${again ? "" : '<div class="acts"><button class="quit" id="no">想不起来，看答案</button></div>'}</article><button class="quit" id="stop">先停一下，进度会保留</button></div>`, true);
+  const send = () => again ? drillAgain(x) : drillAnswer(x, l), f = $("#dr"), one = f.querySelector("input,textarea");
+  f.onsubmit = ev => { ev.preventDefault(); send(); }; if ($("#no")) $("#no").onclick = send; $("#stop").onclick = () => go("today");
+  f.onkeydown = ev => { if (ev.key !== "Enter" || ev.isComposing || ev.target.matches("button")) return; ev.preventDefault(); const all = [...f.querySelectorAll("input")], n = all[all.indexOf(ev.target) + 1]; n && !n.value ? n.focus() : send(); };
+  if (matchMedia("(pointer:fine)").matches || again) one.focus({ preventScroll: true });
+}
+const typedNow = () => [...document.querySelectorAll("#dr input,#dr textarea")].map(b => b.value);
+const steps = (l, ok) => `<ol class="steps" aria-label="这一句的 5 轮">${STEPS.map((t, i) => `<li data-n="${i + 1}" class="${i < l || ok && i === l ? "done" : i === l + (ok ? 1 : 0) ? "now" : ""}">${t}</li>`).join("")}</ol>`;
+function answerBox(x, r) {
+  const mine = r.cmp.map(c => marks(c.A)).join(" … ");
+  return `<p class="zh">${esc(x.s.z)}</p><div class="both"><div class="${r.right ? "r" : ""}"><small>你写的</small><span class="en">${r.typed ? mine : "没有写"}</span></div><div class="r"><small>原句</small><span class="en">${star(x.s.e)}</span></div></div>${canSay ? `<button class="say" data-say="${esc(plain(x.s.e))}">朗读例句</button>` : ""}`;
+}
+function drillAnswer(x, l) {
+  const r = judge(x, l, typedNow()), out = drillMark(x.k, r.right), left = 4 - l; let jar;
+  if (r.right) { tone(l > 2 ? [659, 784, 1047] : [784]); if (out.back || l > 2) bubbles(16); jar = takeJar(jarsOf("round")[l]); } else jar = lapse();
+  save();
+  const [h, p, by] = r.right ? [l > 3 ? "这一句记住了" : l > 2 ? "整句写出来了" : PRAISE[Math.random() * PRAISE.length | 0], r.cmp.some(c => c.W.some(w => w[1] === "near")) ? "画线的词拼写差一点，看一眼原句。" : "", ""] : cheer(r, out, l);
+  const go2 = r.right ? l > 3 ? "5 次复习全部完成，以后不用再练。" : `第 ${l + 1} 轮完成，${more(left)}。下次在 ${cn(st.dr[x.k].d)}。` : out.down ? "明天接着练这一句，会多给一点提示。" : left ? `明天写对，就只差 ${left} 次复习。` : "明天写对，这一句就复习完了。";
+  show(`<div class="study">${swim(`例句，第 ${l + 1} 轮`, S.i + 1, S.q.length)}<article class="card">${answerBox(x, r)}<div class="near ${r.right ? "ok" : ""}"><h2>${h}</h2>${p ? `<p>${p}</p>` : ""}${by ? `<small>${by}</small>` : ""}</div>${steps(out.down ? l - 1 : l, r.right)}<p class="nextup">${go2}</p></article></div><div class="dock"><button class="btn" id="ok">${r.right ? S.i + 1 < S.q.length ? "下一句" : "看看今天练得怎样" : "盖住答案再写"}</button></div>`, true);
+  $("#say").textContent = h; warm(); $("#ok").onclick = () => r.right ? drillNext() : drillCard(true);
+  $("#ok").focus({ preventScroll: true }); if (jar !== null) drift(jar, 5 - st.dr[x.k].l);
+}
+function drillAgain(x) { // 当场重写一遍，不计分
+  const r = judge(x, S.l, typedNow());
+  show(`<div class="study">${swim("再写一遍", S.i + 1, S.q.length)}<article class="card">${answerBox(x, r)}<div class="near ${r.right ? "ok" : ""}"><h2>${r.right ? "写出来了" : "再看一眼原句"}</h2><p>明天再见它一次。</p></div></article></div><div class="dock"><button class="btn" id="ok">${S.i + 1 < S.q.length ? "下一句" : "看看今天练得怎样"}</button></div>`, true);
+  if (r.right) tone([784]); warm(); $("#ok").onclick = drillNext; $("#ok").focus({ preventScroll: true });
+}
+function drillNext() { if (++S.i < S.q.length) return drillCard(); drillEnd(); }
+function drillEnd() {
+  const l = dayLog(TODAY), rows = [[l[4], "句记住了，不用再练"], [l[3], "句第一次整句默写出来"], [l[0] - l[1], "句写对，走完了一轮"], [l[1], "句明天接着练"]].filter(x => x[0]);
+  tone([523, 659, 784, 1047]); bubbles(22);
+  show(`<div class="study"><article class="card"><h1 class="rt">今天练了 ${l[0]} 句</h1><ul class="gain">${rows.map(([n, t]) => `<li><b>${n}</b><span>${t}</span></li>`).join("")}</ul><h2>你的例句走到哪里了</h2>${drillPanel(true)}</article></div><div class="dock"><button class="btn" id="ok">${dueGroups().length || newGroup() ? "回到今日" : "去打卡"}</button></div>`, true);
+  whyWire(); $("#ok").onclick = () => { S = null; dueGroups().length || newGroup() ? go("today") : finish(); };
+}
+const whyWire = () => document.querySelectorAll("[data-why]").forEach(b => b.onclick = () => { const i = jarsOf("round")[+b.dataset.why]; if (i !== undefined) openBottle(i, true); });
 
 /* ---------- 打卡 ---------- */
 function report() { // 发给老师的整条消息：今天的情况，加一个带进度的链接。同一次打开里反复点，消息不变
-  const t = D(), s = streak(), key = JSON.stringify([st.g, st.days, st.pets, st.bottles]);
+  const t = D(), s = streak(), key = JSON.stringify([st.g, st.days, st.pets, st.bottles, st.dr, st.sl]), l = dayLog(TODAY);
   if (report.key !== key) { const p = pack(); markSent(p); try { localStorage.setItem(KEY + "-sent", JSON.stringify(SENT)); } catch { } report.key = key; report.code = p.code; }
   const text = t.done ? `${NAME} ${cn(TODAY)}打卡\n新词 ${t.n} 个，复习 ${t.r} 个\n一次答对 ${t.ok} / ${t.tot}\n连续打卡 ${s.n} 天${t.hard.length ? "\n没记牢：" + t.hard.join(", ") : ""}` : `${NAME} ${cn(TODAY)}的进度\n学会 ${learned()} 个词，今天还没打卡`;
-  return `${text}\n进度：${siteUrl("teacher")}#${student}/${report.code}`;
+  return `${text}${l[0] ? `\n例句：${drillLine(l, wholeCount())}` : ""}\n进度：${siteUrl("teacher")}#${student}/${report.code}`;
 }
 const SEND = IN_WX ? "复制打卡，发给老师" : "分享给老师";
 async function share(btn) { // 先复制好，再弹出系统的分享菜单；没有分享菜单的浏览器直接去微信粘贴
@@ -254,7 +376,7 @@ function finish() {
   const s = streak(), pct = t.tot ? Math.round(t.ok / t.tot * 100) : 100;
   show(`<div class="study"><article class="card stage"><h1>今天到底了</h1><p>连续打卡 ${s.n} 天${s.n && s.n % 7 === 0 ? "，得到一张休息券" : ""}</p>${came.length ? `<div class="come">${came.map(p => `<div class="newpet">${p.svg}</div>`).join("")}</div><p><b>${came.map(p => p.name).join("、")}</b>来和你做伴，这是第 ${st.pets.length} 位</p>` : whale("#4D6BFE", "#3350DB", true)}<p>${petNext()}</p>
   <div class="stats"><div><b>${t.n}</b><span>学会新词</span></div><div><b>${t.r}</b><span>复习旧词</span></div><div><b>${pct}%</b><span>一次答对</span></div></div>
-  <p>${nextUp()}</p>${t.hard.length ? `<div class="msg">没记牢：${t.hard.map(esc).join(", ")}</div>` : ""}<div class="acts"><button class="btn" id="share">${SEND}</button><button class="btn line" id="back">回到今日</button></div></article></div>`);
+  ${dayLog(TODAY)[0] ? `<p>例句${drillLine(dayLog(TODAY), wholeCount())}</p>` : ""}<p>${nextUp()}</p>${t.hard.length ? `<div class="msg">没记牢：${t.hard.map(esc).join(", ")}</div>` : ""}<div class="acts"><button class="btn" id="share">${SEND}</button><button class="btn line" id="back">回到今日</button></div></article></div>`);
   if (fresh) { bubbles(34); tone([523, 659, 784, 1047, 1319]); navigator.vibrate?.([20, 40, 20]); }
   $("#share").onclick = e => share(e.target); $("#back").onclick = () => go("today");
 }
@@ -263,11 +385,12 @@ function sea() {
   const n = learned(), bad = Object.entries(st.wrong).sort((a, b) => b[1] - a[1]).slice(0, 10);
   show(`<div class="desk"><article class="page"><h1 style="font-size:28px">每组词沉到了哪一层</h1><p style="color:var(--mid);margin-bottom:16px">学会 ${n}${TOTAL ? ` / ${TOTAL}` : ""} 词。每天的词是一组，复习一轮沉一层，第 7 轮后到海底。</p>
   ${layers()}
+  <h2>例句走到哪里了</h2>${drillPanel(true)}
   <section><h2>容易错的词</h2>${bad.length ? `<ul class="list">${bad.map(([w, k]) => `<li><span class="en">${w}</span><span>错 ${k} 次</span></li>`).join("")}</ul>` : '<p style="color:var(--mid)">还没有。</p>'}</section>
   <h2>海洋伙伴</h2><p style="color:var(--mid)">遇到 ${st.pets.length} 位，一共 ${albumSize()} 位。${petNext()}</p><button class="btn small line" id="tozoo" style="margin-top:12px">看图鉴</button>
   <h2>换设备</h2><p class="hint">进度存在这台设备里，每次打卡都会给老师留一份。换设备前，先点这里发一次。</p><div class="acts left"><button class="btn small" id="out">${IN_WX ? "复制进度，发给老师" : "把进度发给老师"}</button></div>
   <p class="hint" style="margin-top:20px">到了新设备，或者进度不见了，告诉老师。老师会发来一个链接，点开就恢复。</p><details><summary class="hint">老师发来的是文件，或者链接点不开</summary>${restoreBox}</details></article></div>`);
-  $("#tozoo").onclick = () => go("zoo");
+  whyWire(); $("#tozoo").onclick = () => go("zoo");
   $("#out").onclick = e => share(e.target);
   restoreWire(restore);
 }
