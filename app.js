@@ -70,7 +70,7 @@ function bar() {
   $("#snd").onclick = () => { st.sound = !st.sound; save(); bar(); tone([659]); };
 }
 function show(html, busy = false) {
-  document.body.classList.toggle("busy", busy); $("#paper").hidden = true;
+  hush(); document.body.classList.toggle("busy", busy); $("#paper").hidden = true;
   $("#app").innerHTML = html; bar(); scrollTo(0, 0); $("#app").focus({ preventScroll: true });
 }
 function go(v) { view = v; S = null; combo = 0; ({ today: home, paper, room, sea, zoo })[v](); }
@@ -118,17 +118,41 @@ function nextUp() {
 /* ---------- 学习和复习 ---------- */
 let S = null;
 const swim = (a, i, n) => `<div class="swim"><div class="row"><span>${a}</span><span>${i} / ${n}</span></div><div class="track"><div class="fill" style="width:${i / n * 100}%"></div><div style="position:absolute;left:clamp(30px,${i / n * 100}%,calc(100% - 20px))">${whale()}</div></div></div>`;
-function speak(w) { const u = new SpeechSynthesisUtterance(w); u.lang = "en-GB"; u.rate = .9; speechSynthesis.cancel(); speechSynthesis.speak(u); }
-const canSpeak = "speechSynthesis" in window;
-function wordCard(w) {
-  const wide = innerWidth >= 900;
-  return `<div class="wordline"><h1 class="en">${w.w}</h1><span class="ipa">${ipa(w)}</span>${canSpeak ? '<button class="btn small line" data-say>朗读</button>' : ""}</div><div class="der">${esc(w.der)}</div><div class="senses">${w.s.map((s, i) => `<details ${wide || !i ? "open" : ""}><summary>${w.s.length > 1 ? i + 1 + ". " : ""}${esc(s.p)}</summary><div class="x en">${star(s.e)}</div><div class="z">${esc(s.z)}</div>${s.n || s.src ? `<div class="s">${s.n ? "知识点：" + esc(s.n) + "　" : ""}${s.src}</div>` : ""}</details>`).join("")}</div>`;
+const canSpeak = "speechSynthesis" in window; let voice;
+function hush() { if (canSpeak && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); }
+function speak(text, b) { // 浏览器自带的朗读；没有声音时在按钮上说明
+  const u = voice = new SpeechSynthesisUtterance(text), v = speechSynthesis.getVoices(), is = k => v.find(x => x.lang.replace("_", "-").startsWith(k));
+  const old = b.textContent, no = () => { if (b.disabled) return; b.textContent = "没有声音，稍后再试"; b.disabled = true; setTimeout(() => { b.textContent = old; b.disabled = false; }, 3000); }; let on = false;
+  u.lang = "en-GB"; u.rate = .9; const pick = is("en-GB") || is("en-US") || is("en"); if (pick) { u.voice = pick; u.lang = pick.lang; }
+  u.onstart = () => on = true; u.onerror = e => { if (!/cancel|interrupt/.test(e.error)) no(); };
+  const busy = speechSynthesis.speaking || speechSynthesis.pending; hush(); busy ? setTimeout(() => voice === u && speechSynthesis.speak(u), 80) : speechSynthesis.speak(u); setTimeout(() => { if (!on && voice === u && !speechSynthesis.speaking) no(); }, 4000);
 }
-const bindSay = w => { const b = $("[data-say]"); if (b) b.onclick = () => speak(w.w); };
+/* 例句的三种看法：都显示、看中文想英文、看英文想中文。选了就一直用，刷新后回到都显示 */
+const LOOKS = [["all", "都显示"], ["zh", "看中文想英文"], ["en", "看英文想中文"]]; let look = "all";
+const lookBar = (now = look) => `<div class="looks" role="group" aria-label="例句怎么看">${LOOKS.map(([k, t]) => `<button data-lk="${k}" aria-pressed="${k === now}">${t}</button>`).join("")}</div>`;
+const sentence = s => `<button class="veil ve" data-open>先想英文，再点开</button><div class="x en" tabindex="-1">${star(s.e)}</div><button class="veil vz" data-open>先想中文，再点开</button><div class="z" tabindex="-1">${esc(s.z)}</div>`;
+const sayIt = canSpeak ? '<button class="say" data-sx>朗读例句</button>' : "";
+const mean = p => `<span class="mean">${esc(p).replace(/（[^）]*[A-Za-z~][^）]*）/g, m => `<span class="enp">${m}</span>`)}</span><span class="hid">这个意思先遮住</span>`; // 看中文想英文时，括号里的英文也遮住
+function wordCard(w, bar = true, now = look) {
+  const wide = innerWidth >= 900 || now !== "all";
+  return `<div class="wc" data-look="${now}"><div class="wordline"><h1 class="en">${w.w}</h1><span class="ipa">${ipa(w)}</span>${canSpeak ? `<button class="btn small line" data-say="${w.w}">朗读</button>` : ""}<button class="veil vw" data-word>单词也先遮住，点开看</button></div><div class="der">${esc(w.der)}</div>${bar ? lookBar(now) : ""}<div class="senses">${w.s.map((s, i) => `<details class="ex" ${wide || !i ? "open" : ""}><summary>${w.s.length > 1 ? `<span class="nth">${i + 1}.</span>` : ""}${mean(s.p)}</summary>${sentence(s)}${s.n || s.src ? `<div class="s">${s.n ? "知识点：" + esc(s.n) + "　" : ""}${s.src}</div>` : ""}${sayIt}</details>`).join("")}</div></div>`;
+}
+function setLook(k) { // 再点一次同一种，就重新遮住
+  look = k; document.querySelectorAll("[data-lk]").forEach(b => b.setAttribute("aria-pressed", b.dataset.lk === k));
+  document.querySelectorAll("[data-look]").forEach(c => { c.dataset.look = k; c.classList.remove("seen"); c.querySelectorAll(".ex").forEach(x => { x.classList.remove("open"); if (k !== "all") x.open = true; }); if (c.matches(".ex")) c.classList.remove("open"); });
+  if (view === "paper") fit();
+}
+addEventListener("click", e => {
+  const b = e.target.closest?.("[data-lk],[data-say],[data-sx],[data-open],[data-word]"); if (!b) return; const d = b.dataset;
+  if ("lk" in d) { hush(); setLook(d.lk); }
+  else if ("say" in d) speak(d.say, b);
+  else if ("sx" in d) speak(b.closest(".ex").querySelector(".x").textContent, b);
+  else { const x = b.closest(".ex"); b.closest(".wc")?.classList.add("seen"); if (x) { x.classList.add("open"); x.querySelector(b.matches(".ve") ? ".x" : ".z").focus({ preventScroll: true }); } }
+});
 function peek(d, name) {
   const w = d.words.find(x => x.w === name);
   show(`<div class="study"><article class="card">${wordCard(w)}</article></div><div class="dock"><button class="btn" id="ok">回到今日</button></div>`, true);
-  bindSay(w); $("#ok").onclick = () => go("today");
+  $("#ok").onclick = () => go("today");
 }
 function startLearn(d) {
   const g = G(d); S = { kind: "learn", d, blocks: [...new Set(d.words.map(w => w.c))].map(c => d.words.filter(w => w.c === c && !g.known[w.w])).filter(b => b.length) };
@@ -141,8 +165,8 @@ function nextBlock() {
 }
 function learnCard() {
   const w = S.words[S.i], last = S.i === S.words.length - 1;
-  show(`<div class="study">${swim(w.c, S.i + 1, S.words.length)}<article class="card">${wordCard(w)}</article><button class="quit">先停一下，进度会保留</button></div><div class="dock"><button class="btn" id="ok">${last ? `测一测这 ${S.words.length} 个` : "下一个词"}</button></div>`, true);
-  bindSay(w); $(".quit").onclick = () => go("today");
+  show(`<div class="study">${swim(w.c, S.i + 1, S.words.length)}<article class="card">${wordCard(w, true, "all")}</article><button class="quit">先停一下，进度会保留</button></div><div class="dock"><button class="btn" id="ok">${last ? `测一测这 ${S.words.length} 个` : "下一个词"}</button></div>`, true);
+  $(".quit").onclick = () => go("today");
   $("#ok").onclick = () => { if (last) quiz(S.words); else { S.i++; learnCard(); } };
 }
 function startReview(d) { S = { kind: "review", d }; quiz(d.words.filter(w => !G(d).cur[w.w])); }
@@ -173,7 +197,7 @@ function answer(w, opts, i) {
   } else { combo = 0; S.q.splice(Math.min(3, S.q.length), 0, w); }
   save();
   const s = w.s[Math.random() * w.s.length | 0], word = right ? PRAISE[Math.random() * PRAISE.length | 0] : "没关系，过一会儿再见它一次";
-  $("#fb").innerHTML = `<div class="fb"><strong class="${right ? "g" : "b"}">${word}</strong><div class="x en">${star(s.e)}</div><div class="z">${esc(s.z)}</div></div>`; $("#say").textContent = word;
+  $("#fb").innerHTML = `<div class="fb"><strong class="${right ? "g" : "b"}">${word}</strong><div class="ex" data-look="${right ? look : "all"}">${sentence(s)}${sayIt}</div>${lookBar(right ? look : "all")}</div>`; $("#say").textContent = word;
   $("#app").append(mk(`<div class="dock"><button class="btn" id="ok">${got === null ? "继续" : "漂来一个瓶子，打开看看"}</button></div>`));
   const on = () => S.q.length ? question() : endQuiz(); $("#ok").onclick = () => got === null ? on() : openBottle(got, true, on); $("#ok").focus({ preventScroll: true });
   const r = $("#fb").getBoundingClientRect(); if (r.bottom > innerHeight - 90) scrollBy({ top: r.bottom - innerHeight + 100, behavior: "smooth" });
@@ -259,13 +283,13 @@ function buildPaper(d) {
   const all = P.querySelectorAll(".sheet"); all.forEach((s, i) => s.append(mk(`<div class="foot"><span>${NAME} · 第 ${no} 天</span><span>${i + 1} / ${all.length}</span></div>`)));
   P.className = ""; P.hidden = true; paperDay = d; return all.length;
 }
-const fit = () => { const w = document.documentElement.clientWidth; $("#paper").style.zoom = Math.min(1, (w - 32) / 794); $("#paper").hidden = view !== "paper" || (w < 700 && !ONLY); const r = $("#reader"); if (r) r.hidden = w >= 700; };
+const fit = () => { const w = document.documentElement.clientWidth; $("#paper").style.zoom = Math.min(1, (w - 32) / 794); const cards = !ONLY && (w < 700 || look !== "all"); $("#paper").hidden = view !== "paper" || cards; const r = $("#reader"); if (r) r.hidden = !cards; }; // 手机上，或者要遮住一边时，用卡片代替 A4 纸
 function paper() {
   if (!DAYS.length) return empty();
   const open = DAYS.filter((d, i) => d.date <= TODAY || !i), d = open.includes(paperDay) ? paperDay : open[open.length - 1], n = buildPaper(d);
-  show(`<div class="papertools"><label>哪一天 <select>${open.map(x => `<option value="${x.date}" ${x === d ? "selected" : ""}>${cn(x.date)}</option>`).join("")}</select></label><span>A4 共 ${n} 页</span><button class="btn small" id="pr">打印</button></div><div class="study" id="reader" style="padding-bottom:16px">${d.words.map(w => `<article class="card">${wordCard(w)}</article>`).join("")}</div>`);
+  show(`<div class="papertools"><label>哪一天 <select>${open.map(x => `<option value="${x.date}" ${x === d ? "selected" : ""}>${cn(x.date)}</option>`).join("")}</select></label><span>A4 共 ${n} 页</span><button class="btn small" id="pr">打印</button>${lookBar()}</div><div class="study" id="reader" style="padding-bottom:16px">${d.words.map(w => `<article class="card">${wordCard(w, false)}</article>`).join("")}</div>`);
   $("#pr").onclick = () => print(); $(".papertools select").onchange = e => { paperDay = byDate(e.target.value); paper(); };
-  document.querySelectorAll("#reader [data-say]").forEach((b, i) => b.onclick = () => speak(d.words[i].w)); fit();
+  fit();
 }
 addEventListener("resize", () => { if (view === "paper") fit(); });
 
