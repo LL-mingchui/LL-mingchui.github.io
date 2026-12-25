@@ -4,7 +4,7 @@ useSite(SITE);
 const PRAISE = ["答对了", "记得很牢", "就是它", "漂亮", "稳稳的"];
 const Q = new URLSearchParams(location.search), aDay = k => (Q.get(k) || "").match(/^\d{4}-\d\d-\d\d$/)?.[0];
 DEMO = aDay("today") || null; TODAY = DEMO || REAL;
-const ONLY = aDay("paper"); // ?paper=日期：只看那天的 A4 单词纸，不读也不写进度。老师网站用它显示原来的版式
+const ONLY = aDay("paper"); // ?paper=日期：只看那天的 A4 单词纸，后面加 &lines 就看那天“书里的句子”，不读也不写进度。老师网站用它显示原来的版式
 const KEY = `${NAME}-${DEMO ? "demo" : "v1"}`;
 st = blank();
 if (!ONLY) try { st = tidy(Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || "{}"))); } catch { }
@@ -422,7 +422,7 @@ function fromLink() { // 老师发来的恢复链接：#学生代号/进度码�
 }
 
 /* ---------- A4 单词纸 ----------
-   一天一本小册子，给学生自己收藏：封面、目录、单词、复习页、书里的一句原文。
+   一天一本小册子，给学生自己收藏：封面、目录、单词和例句、复习页、书里的一句原文。书里的句子（From the Book）是另外一份，单独打印。
    纸上不出现老师：不写老师代号、签名、盖章、讲课的口气，打印出来的文件名也不带。已学会的词和走完的复习按学生自己的进度填色。 */
 const SEAS = ["#DCEAFF", "#A9C8FF", "#7DA5FA", "#597FF0", "#3E60D8", "#2C46B0", "#1E2F80", "#121B49"]; // 七天一组，上一天的底色接着下一天的顶色，七张封面从上往下排是一次下潜
 const inSvg = (svg, x, y, w, h, flip) => `<g transform="translate(${flip ? x + w : x} ${y})${flip ? " scale(-1 1)" : ""}">${svg.replace("<svg ", `<svg width="${w}" height="${h}" `)}</g>`;
@@ -445,6 +445,21 @@ const shoal = at => { // 最后一页底下的海面，颜色接着当天的封�
   const k = at % 7, w = (y, a) => `M0 ${y}` + Array.from({ length: 6 }, () => `q8.75 ${-a} 17.5 0t17.5 0`).join(""), c = SEAS[k + 1];
   return `<svg class="shoal" viewBox="0 0 210 62" aria-hidden="true">${inSvg(whale(k > 2 ? "#4D6BFE" : "#7FA0F5", k > 2 ? "#3350DB" : "#597FF0", true), at % 2 ? 34 : 132, 5, 44, 30.5, at % 2)}<path fill="${c}" opacity=".35" d="${w(27, 5)}V62H0z"/><path fill="${c}" opacity=".6" d="${w(35, 4)}V62H0z"/><path fill="${c}" d="${w(44, 5)}V62H0z"/></svg>`;
 };
+/* 书里的句子：一本会长大的书。学会一个词，它的原句就收进来，插在自己的章和节里：章 → 节 → 句，按原书的先后排。例句的 at 如 "5b.6120" 是第 5 章 b 节；5n 是第 5 章的注释，0 是序言，T6 是《论梦》第 6 章 */
+function bookLines(d) {
+  const rank = at => { const [k, n] = at.split("."); return (k[0] === "T" ? 1e8 + k.slice(1) * 1e6 : k[0] * 1e6 + (k[1] === "n" ? 5e5 : 0)) + +n; };
+  const got = new Map(); // 同一句原文教过两个词，只收一次，两个词都标出来
+  DAYS.filter(o => o.book === d.book && (!ONLY || o.date <= ONLY)).forEach(o => o.words.filter(w => ONLY || G(o).known[w.w]).forEach(w => w.s.filter(s => s.at).forEach(s => {
+    const id = s.e.replace(/\*/g, ""), hit = s.e.match(/\*(.+?)\*/)?.[1], old = got.get(id);
+    if (old) { if (hit) old.s = { ...old.s, e: old.s.e.replace(hit, `*${hit}*`), top: old.s.top || s.top }; } else got.set(id, { s, no: DAYS.indexOf(o) + 1, at: s.at, key: s.at.split(".")[0] });
+  })));
+  return [...got.values()].sort((a, b) => rank(a.at) - rank(b.at));
+}
+function placeOf(book, key) { // 这一句在哪一章、哪一节
+  const b = window.BOOKS?.[book] || {}, side = key[0] === "T", n = side ? key.slice(1) : key[0], c = side ? null : b.ch?.[n], tail = side ? "" : key[1] || "";
+  return { root: side ? "T" : n, mark: side ? "" : +n ? n : "", zh: side ? b.side?.[1] || "" : +n ? c?.[1] : "作者序言", en: side ? b.side?.[0] || "" : +n ? c?.[0] : "Preface", pal: PET[c?.[2]],
+    sub: side ? { mark: +n || "", zh: +n ? `第 ${n} 章` : "英译本导言", en: "" } : tail === "n" ? { mark: "*", zh: "这一章的注释", en: "Notes" } : tail ? { mark: tail, zh: b.sec?.[key]?.[1] || "", en: b.sec?.[key]?.[0] || "" } : null };
+}
 const EN_MONTH = "January February March April May June July August September October November December".split(" ");
 function buildPaper(d) {
   const P = $("#paper"), g = G(d), no = DAYS.indexOf(d) + 1, done = g.rounds.length, on = k => g.rounds[k] || (done ? addDay(g.rounds[done - 1], ROUNDS[k] - ROUNDS[done - 1]) : addDay(g.learned || d.date, ROUNDS[k])), md = x => `${+x.slice(5, 7)}/${+x.slice(8)}`, date = `${d.date.slice(0, 4)}年${cn(d.date)} ${week(d.date)}`, enDate = `${+d.date.slice(8)} ${EN_MONTH[d.date.slice(5, 7) - 1]} ${d.date.slice(0, 4)}`;
@@ -457,7 +472,7 @@ function buildPaper(d) {
   <div class="caves">${names.map(c => `<section><div class="cave-top"><i class="face">${face(c)}</i><div><h3 class="kai">${c}</h3>${say(c) ? `<p class="en">${esc(say(c)[1])}</p>` : `<p>${d.gist[c] || ""}</p>`}</div></div><ol>${d.words.filter(w => w.c === c).map(w => `<li><i class="gem ${g.known[w.w] ? "on" : ""}"></i><span class="en">${w.w}</span><small>${num[w.w]}</small></li>`).join("")}</ol></section>`).join("")}</div>
   <div class="dive"><h3 class="kai">七次重逢</h3><div class="dive-row">${ROUNDS.map((_, k) => `<div style="padding-top:${k * 3.2}mm"><i class="gem orb ${g.rounds[k] ? "on" : ""}" style="border-color:${DEEP[k]}"></i><b class="en">${k + 1}</b><span>${cn(on(k))}</span></div>`).join("")}</div></div>
   <p class="origin">写着出处的句子来自书里，其余的句子是为这一天写的。</p></div>
-  <div class="sheet" id="rev"><div class="list-top small"><h2 class="en">Meet Again</h2><p class="kai">沿虚线折到背面，看着单词说出意思，记得就把圆点涂上</p></div>
+  <div class="sheet" id="rev"><div class="list-top small"><h2 class="en">Meet Again</h2></div>
   <table><colgroup><col style="width:8mm"><col style="width:33mm">${'<col style="width:8.2mm">'.repeat(7)}<col></colgroup><tr><th></th><th></th>${ROUNDS.map((_, k) => `<th class="tk"><b class="en" style="color:${DEEP[Math.max(k, 2)]}">${k + 1}</b><small>${md(on(k))}</small></th>`).join("")}<th class="mean"></th></tr>
   ${d.words.map((w, i) => `<tr class="${!i || w.c !== d.words[i - 1].c ? "top" : ""}"><td class="no">${i + 1}</td><td class="en">${w.w}</td>${ROUNDS.map((_, k) => `<td class="tk"><i class="gem ${g.rounds[k] ? "on" : ""}"></i></td>`).join("")}<td class="mean">${esc(gist(w)).replace(/\b(adj|adv|n|v)\. /g, "<i>$1.</i> ")}</td></tr>`).join("")}</table></div>${d.line ? `<div class="sheet quote"><div class="q"><p class="en">${esc(d.line[0]).replace(/\*(.+?)\*/g, "<b>$1</b>")}</p><p class="kai">${esc(d.line[1])}</p><p class="by en">${esc(window.BOOKS?.[d.book]?.cite || d.book)}<br>Chapter ${d.line[2]}</p></div>${shoal(DAYS.indexOf(d))}</div>` : ""}`;
   const rev = P.querySelector("#rev"); let cols, ci = 2, col, c0 = "";
@@ -471,14 +486,41 @@ function buildPaper(d) {
   const all = P.querySelectorAll(".sheet"); all.forEach((s, i) => i && !s.matches(".quote") && s.append(mk(`<div class="foot en"><span>Day ${no}</span><span>${i + 1}</span></div>`)));
   P.className = ""; P.hidden = true; paperDay = d; return all.length;
 }
-const paperName = d => `Day ${DAYS.indexOf(d) + 1} ${d.book.replace(/[《》]/g, "")}`; let titled;
+const stars2 = s => esc(s).replace(/\*(.+?)\*/g, "<b>$1</b>"); // 一句里可以标两个词
+function buildLines(d) { // 书里的句子：和单词纸分开的另一份，单独打印，跟着进度越来越厚
+  const P = $("#paper"); P.hidden = false; P.className = "measure"; P.style.zoom = 1; P.innerHTML = "";
+  const lines = bookLines(d), tops = lines.filter(x => x.s.top).length; let page, root, key, tight = "", leaves = [];
+  const leaf = first => { page = mk(`<div class="sheet"><div class="tree ${tight}"></div></div>`); if (first) page.prepend(mk(`<div class="list-top"><h2 class="en">From the Book</h2><p class="en day">${esc(window.BOOKS?.[d.book]?.cite || d.book)}</p><p class="kai">书里的 ${lines.length} 句，留给我一次次回来</p>${tops ? `<p class="kai tops"><i class="gold"></i>这 ${tops} 句，我想背下来</p>` : ""}</div>`)); P.append(page); leaves.push(page); page = page.firstElementChild.matches(".tree") ? page.firstElementChild : page.lastElementChild; };
+  const grow = () => { leaves.forEach(p => p.remove()); leaves = []; root = key = undefined; if (lines.length) leaf(true); lines.forEach((x, i) => {
+    const p = placeOf(d.book, x.key), y = lines[i + 1];
+    const build = again => { const newCh = again || p.root !== root, newSec = p.sub && (newCh || x.key !== key);
+      return mk(`<div class="limb">${newCh ? `<div class="bough ${again && p.root === root ? "again" : ""}"><i class="face">${p.pal ? p.pal.svg : whale()}</i><div><h3><span class="kai">${p.mark ? `第 ${p.mark} 章　` : ""}${p.zh}</span></h3><p class="en">${esc(p.en)}</p></div></div>` : ""}${newSec ? `<div class="twig"><b class="en">${p.sub.mark || "·"}</b><span class="kai">${p.sub.zh}</span><span class="en">${esc(p.sub.en)}</span></div>` : ""}<div class="leaf ${p.sub ? "" : "bare"} ${!y || y.key !== x.key ? "tip" : ""} ${!y || placeOf(d.book, y.key).root !== p.root ? "end" : ""} ${x.s.top ? "top" : ""}"><i class="${x.s.top ? "gold" : "dot"}"></i><div><p class="en">${stars2(x.s.e)}</p><p class="kai">${esc(x.s.z)}</p></div><small class="en">Day ${x.no}</small></div></div>`); };
+    let u = build(false); page.append(u); if (page.getBoundingClientRect().bottom > page.parentNode.getBoundingClientRect().bottom - 60) { u.remove(); leaf(false); u = build(true); page.append(u); }
+    root = p.root; key = x.key;
+  }); };
+  grow(); if (leaves.length > 1 && page.children.length < 5) { const n = leaves.length; tight = "tight"; grow(); if (leaves.length === n) { tight = ""; grow(); } } // 最后一页只剩几句时，收紧行距并回前面
+  const all = P.querySelectorAll(".sheet"); all.forEach((s, i) => s.append(mk(`<div class="foot en"><span>From the Book</span><span>${i + 1}</span></div>`)));
+  P.className = ""; P.hidden = true; paperDay = d; return all.length;
+}
+let part = ONLY && /[?&]lines\b/.test(location.search) ? "s" : "w"; // 正在看哪一份：w 单词纸，s 书里的句子
+const build = d => part === "s" ? buildLines(d) : buildPaper(d);
+const paperName = d => (part === "s" ? "From the Book " : `Day ${DAYS.indexOf(d) + 1} `) + d.book.replace(/[《》]/g, ""); let titled;
 addEventListener("beforeprint", () => { if (paperDay) { titled = document.title; document.title = paperName(paperDay); } }); addEventListener("afterprint", () => { if (titled) document.title = titled; titled = null; }); // 存成 PDF 时的文件名
-const fit = () => { const w = document.documentElement.clientWidth; $("#paper").style.zoom = Math.min(1, (w - 32) / 794); const cards = !ONLY && (w < 700 || look !== "all"); $("#paper").hidden = view !== "paper" || cards; const r = $("#reader"); if (r) r.hidden = !cards; }; // 手机上，或者要遮住一边时，用卡片代替 A4 纸
+const fit = () => { const w = document.documentElement.clientWidth; $("#paper").style.zoom = Math.min(1, (w - 32) / 794); const cards = !ONLY && (w < 700 || look !== "all" || !$("#paper").children.length); $("#paper").hidden = view !== "paper" || cards; const r = $("#reader"); if (r) r.hidden = !cards; }; // 手机上，或者要遮住一边时，用卡片代替 A4 纸
+function lineRows(d) { // 手机上的例句部分：章 → 节 → 句
+  let root, key, out = ""; bookLines(d).forEach(x => { const p = placeOf(d.book, x.key);
+    if (p.root !== root) out += `${root === undefined ? "" : "</article>"}<article class="card lines2"><div class="bough"><i class="face">${p.pal ? p.pal.svg : whale()}</i><div><h2>${p.mark ? `第 ${p.mark} 章　` : ""}${p.zh}</h2><p class="en">${esc(p.en)}</p></div></div>`;
+    if (p.sub && (p.root !== root || x.key !== key)) out += `<h3><b class="en">${p.sub.mark || "·"}</b>${p.sub.zh}</h3>`;
+    out += `<div class="ex ${x.s.top ? "top" : ""}" data-look="${look}">${sentence(x.s).replace(star(x.s.e), stars2(x.s.e))}${sayIt}</div>`; root = p.root; key = x.key; });
+  return out ? out + "</article>" : '<article class="card"><p>学会新词以后，书里的原句会收到这里，放进它的章节。</p></article>';
+}
 function paper() {
   if (!DAYS.length) return empty();
-  const open = DAYS.filter((d, i) => d.date <= TODAY || !i), d = open.includes(paperDay) ? paperDay : open[open.length - 1], n = buildPaper(d);
-  show(`<div class="papertools"><label>哪一天 <select>${open.map(x => `<option value="${x.date}" ${x === d ? "selected" : ""}>${cn(x.date)}</option>`).join("")}</select></label><span>A4 共 ${n} 页</span><button class="btn small" id="pr">打印</button>${lookBar()}</div><div class="study" id="reader" style="padding-bottom:16px">${d.words.map(w => `<article class="card">${wordCard(w, false)}</article>`).join("")}</div>`);
-  $("#pr").onclick = () => print(); $(".papertools select").onchange = e => { paperDay = byDate(e.target.value); paper(); };
+  const open = DAYS.filter((d, i) => d.date <= TODAY || !i), d = open.includes(paperDay) ? paperDay : open[open.length - 1], n = build(d);
+  const whole = part === "s", books = [...new Set(open.map(x => x.book))], pick = whole ? books.map(b => [open.filter(x => x.book === b).pop().date, b]) : open.map(x => [x.date, cn(x.date)]), cur = whole ? open.filter(x => x.book === d.book).pop() : d; // 句子整本书一份，单词纸一天一份
+  show(`<div class="papertools">${whole && books.length < 2 ? `<b>${d.book}</b>` : `<label>${whole ? "哪本书" : "哪一天"} <select>${pick.map(([v, t]) => `<option value="${v}" ${v === cur.date ? "selected" : ""}>${t}</option>`).join("")}</select></label>`}<span>${whole ? `收进 ${bookLines(d).length} 句，` : ""}A4 共 ${n} 页</span><button class="btn small" id="pr">打印这一份</button><div class="looks parts" role="group" aria-label="看哪一份">${[["w", "单词纸"], ["s", "书里的句子"]].map(([k, t]) => `<button data-part="${k}" aria-pressed="${k === part}">${t}</button>`).join("")}</div>${lookBar()}</div><div class="study" id="reader" style="padding-bottom:16px">${part === "s" ? lineRows(d) : d.words.map(w => `<article class="card">${wordCard(w, false)}</article>`).join("")}</div>`);
+  document.querySelectorAll(".parts [data-part]").forEach(b => b.onclick = () => { part = b.dataset.part; paper(); });
+  $("#pr").onclick = () => print(); if (!n) $("#pr").hidden = true; if ($(".papertools select")) $(".papertools select").onchange = e => { paperDay = byDate(e.target.value); paper(); };
   fit();
 }
 addEventListener("resize", () => { if (view === "paper") fit(); });
@@ -498,7 +540,7 @@ const OLD = location.hash.match(/^#(?:t=(1d?_[\w.-]+)|teacher)$/); if (OLD) loca
 document.title = `${NAME} 单词海`;
 if (ONLY) {
   const d = byDate(ONLY); document.body.classList.add("only"); view = "paper";
-  if (d) { const n = buildPaper(d); $("#app").innerHTML = `<div class="papertools"><b>${paperName(d)}</b><span>A4 共 ${n} 页</span><button class="btn small" id="pr">打印</button></div>`; $("#pr").onclick = () => print(); document.title = paperName(d); fit(); }
+  if (d) { const n = build(d); $("#app").innerHTML = `<div class="papertools"><b>${paperName(d)}</b><span>A4 共 ${n} 页</span><button class="btn small" id="pr">打印</button></div>`; $("#pr").onclick = () => print(); document.title = paperName(d); fit(); }
   else $("#app").innerHTML = '<p class="papertools">没有这一天的单词纸。</p>';
 } else {
   if (DAYS.length) buildPaper(DAYS.filter(d => d.date <= TODAY).pop() || DAYS[0]);
