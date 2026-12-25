@@ -70,7 +70,7 @@ function bar() {
   $("#snd").onclick = () => { st.sound = !st.sound; save(); bar(); tone([659]); };
 }
 function show(html, busy = false) {
-  hush(); document.body.classList.toggle("busy", busy); $("#paper").hidden = true;
+  voice = null; hush(); document.body.classList.toggle("busy", busy); $("#paper").hidden = true;
   $("#app").innerHTML = html; bar(); scrollTo(0, 0); $("#app").focus({ preventScroll: true });
 }
 function go(v) { view = v; S = null; combo = 0; ({ today: home, paper, room, sea, zoo })[v](); }
@@ -120,12 +120,18 @@ let S = null;
 const swim = (a, i, n) => `<div class="swim"><div class="row"><span>${a}</span><span>${i} / ${n}</span></div><div class="track"><div class="fill" style="width:${i / n * 100}%"></div><div style="position:absolute;left:clamp(30px,${i / n * 100}%,calc(100% - 20px))">${whale()}</div></div></div>`;
 const canSpeak = "speechSynthesis" in window; let voice;
 function hush() { if (canSpeak && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); }
-function speak(text, b) { // 浏览器自带的朗读；没有声音时在按钮上说明
-  const u = voice = new SpeechSynthesisUtterance(text), v = speechSynthesis.getVoices(), is = k => v.find(x => x.lang.replace("_", "-").startsWith(k));
-  const old = b.textContent, no = () => { if (b.disabled) return; b.textContent = "没有声音，稍后再试"; b.disabled = true; setTimeout(() => { b.textContent = old; b.disabled = false; }, 3000); }; let on = false;
-  u.lang = "en-GB"; u.rate = .9; const pick = is("en-GB") || is("en-US") || is("en"); if (pick) { u.voice = pick; u.lang = pick.lang; }
-  u.onstart = () => on = true; u.onerror = e => { if (!/cancel|interrupt/.test(e.error)) no(); };
-  const busy = speechSynthesis.speaking || speechSynthesis.pending; hush(); busy ? setTimeout(() => voice === u && speechSynthesis.speak(u), 80) : speechSynthesis.speak(u); setTimeout(() => { if (!on && voice === u && !speechSynthesis.speaking) no(); }, 4000);
+function speak(text, b) { // 浏览器自带的朗读。先用好听的声音，读不出来就换成设备里自带的，再不行才在按钮上说明
+  const all = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang)), best = l => ["en-GB", "en-US", "en"].map(k => l.find(v => v.lang.replace("_", "-").startsWith(k))).find(Boolean);
+  const own = best(all.filter(v => v.localService)), tries = [best(all), own].filter((v, i, a) => v && a.indexOf(v) === i); if (!tries.length) tries.push(null);
+  const old = b.textContent, me = voice = {}, no = () => { b.textContent = "没有声音，稍后再试"; b.disabled = true; setTimeout(() => { b.textContent = old; b.disabled = false; }, 3000); };
+  const go1 = () => {
+    if (voice !== me) return; if (!tries.length) return no();
+    const v = tries.shift(), u = me.u = new SpeechSynthesisUtterance(text); let on = false, over = false; u.lang = v ? v.lang : "en-GB"; if (v) u.voice = v; u.rate = .9;
+    const next = () => { if (over || voice !== me) return; over = true; hush(); setTimeout(go1, 150); };
+    u.onstart = () => on = true; u.onend = () => over = true; u.onerror = next;
+    speechSynthesis.speak(u); setTimeout(() => { if (!on) next(); }, 3000);
+  };
+  const busy = speechSynthesis.speaking || speechSynthesis.pending; hush(); busy ? setTimeout(go1, 150) : go1();
 }
 /* 例句的三种看法：都显示、看中文想英文、看英文想中文。选了就一直用，刷新后回到都显示 */
 const LOOKS = [["all", "都显示"], ["zh", "看中文想英文"], ["en", "看英文想中文"]]; let look = "all";
