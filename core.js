@@ -236,10 +236,36 @@ function tidyDrill(x) { // 存档文件里只收认得的格式
   x.dr = dr; x.sl = sl; return x;
 }
 
-/* ---------- 海洋伙伴：每学会 30 个新词来一位，总数跟着目标词数走 ---------- */
+/* ---------- 海洋伙伴 ----------
+   写了 sea 的书：一章一只（名字在 data.js 的 BOOKS）。每天的词分几段，每段是这一章的一小节，学完一段，这只伙伴升一级，解锁一句说出这一节的话。
+   级数由“这一段的词都学会了没有”算出来，不另外记，链接也不用带。没写 sea 的，还是每学会 30 个词随机来一位（记在 st.pets）。 */
 const PER = 30;
 const PET = Object.fromEntries(PETS.flatMap(([layer, list]) => list.map(p => [p.name, { ...p, layer }])));
 const learned = () => DAYS.reduce((a, d) => a + Object.keys(G(d).known).length, 0);
+const parts = book => DAYS.filter(d => d.sea && (!book || d.book === book)).flatMap(d => Object.entries(d.sea).map(([c, [ch, en, zh]]) => {
+  const words = d.words.filter(w => w.c === c); return { d, c, ch, en, zh, words, own: words.every(w => G(d).known[w.w]) };
+}));
+function chapters(book) { // 这本书的各章和伙伴；第 0 个（书外的内容）排最后，没有动物
+  const all = parts(book), info = window.BOOKS?.[book]?.ch || [];
+  return [...new Set(all.map(x => x.ch))].sort((a, b) => (a || 99) - (b || 99)).map(n => { const list = all.filter(x => x.ch === n), [en = "", zh = "", a, why = ""] = info[n] || []; return { id: `${book}|${n}`, book, n, en, zh, why, p: PET[a], list, got: list.filter(x => x.own).length }; });
+}
+const chapterOf = x => chapters(x.d.book).find(c => c.n === x.ch);
+const pals = book => chapters(book).filter(c => c.p);
+const stars = c => `<span class="stars" aria-label="品质 ${c.got} 级，一共 ${c.list.length} 级">${"★".repeat(c.got)}<i>${"★".repeat(c.list.length - c.got)}</i></span>`;
+const medal = c => `<span class="medal q${c.got ? Math.ceil(c.got / c.list.length * 4) : 0}" style="--k:${c.got / c.list.length * 100}%"><span>${c.p ? c.p.svg : whale()}</span></span>`; // 外圈走到哪里、是什么颜色，就是品质
+const palCell = c => c.got ? `<button class="pet" data-s="${c.id}">${medal(c)}<span>${c.p.name}</span>${stars(c)}</button>` : `<div class="pet no">${medal(c)}<i>?</i></div>`;
+const partText = x => `<p class="en">${esc(x.en)}</p><p class="zh">${esc(x.zh)}</p>`;
+const chName = c => c.n ? `第 ${c.n} 章　${c.zh}` : c.zh;
+const bookMap = book => chapters(book).map((c, i) => `<section class="tier chap" style="--c:${DEEP[Math.min(i, 6)]}"><h2><span class="cht">${chName(c)}<small>${esc(c.en)}</small></span></h2><div class="chrow">${c.got && c.p ? `<button class="pal" data-s="${c.id}">${medal(c)}<b>${c.p.name}</b>${stars(c)}</button>` : `<div class="pal${c.p ? " no" : ""}">${medal(c)}${c.p ? "<b>？</b>" : ""}${stars(c)}</div>`}<ol class="points">${c.list.map(x => x.own ? `<li><small>${x.c}</small>${partText(x)}</li>` : `<li class="no"><small>${x.c}</small></li>`).join("")}</ol></div></section>`).join("");
+function partClicks() {
+  document.querySelectorAll("[data-s]").forEach(b => b.onclick = () => {
+    const d = $("#dlg"), [book, n] = b.dataset.s.split("|"), c = chapters(book).find(c => c.n === +n);
+    d.innerHTML = `<div class="big">${medal(c)}</div><h2>${c.p.name}</h2><small class="when">${stars(c)}<br>${book}${chName(c)}</small><div class="partcard">${c.list.filter(x => x.own).map(x => `<section>${partText(x)}</section>`).join("")}<p class="whyit">${esc(c.why)}</p></div>${typeof hoard === "function" ? `<button class="tohoard" data-h><i class="pearl"></i>它守着你的宝藏</button>` : ""}<div class="acts"><button class="btn small" data-x>关上</button></div>`;
+    if (d.querySelector("[data-h]")) d.querySelector("[data-h]").onclick = () => { d.close(); hoard(book, +n); };
+    d.querySelector("[data-x]").onclick = () => d.close(); d.onclose = null; d.showModal(); d.scrollTop = 0;
+  });
+}
+const petPlan = () => { const last = DAYS.filter(d => d.sea && Object.keys(G(d).known).length).pop() || DAYS.find(d => d.sea); return last && last.book; }; // 正在读的书；没有 sea 就是 undefined
 function album() { // 这个学生的图鉴：每层按比例取，已经遇到的一定在里面
   const all = Object.keys(PET).length, size = TOTAL ? Math.min(all, Math.ceil(TOTAL / PER)) : all;
   let sum = 0, cut = 0;
@@ -251,7 +277,7 @@ function album() { // 这个学生的图鉴：每层按比例取，已经遇到�
 }
 const albumSize = () => album().reduce((a, l) => a + l.list.length, 0);
 function meet() { // 从浅到深一层一层来，同一层里来的是谁不固定
-  const n = learned(), size = albumSize(), due = Math.min(size, TOTAL && n >= TOTAL ? size : Math.floor(n / PER));
+  const n = DAYS.reduce((a, d) => a + (d.sea ? 0 : Object.keys(G(d).known).length), 0), size = albumSize(), due = Math.min(size, TOTAL && n >= TOTAL ? size : Math.floor(n / PER));
   while (st.pets.length < due) {
     const l = album().map(l => l.list.filter(p => !st.pets.includes(p.name))).find(l => l.length); if (!l) break;
     const p = l[Math.random() * l.length | 0]; st.pets.push(p.name); st.met[p.name] = TODAY;
@@ -259,15 +285,18 @@ function meet() { // 从浅到深一层一层来，同一层里来的是谁不�
 }
 const petCell = p => st.pets.includes(p.name) ? `<button class="pet" data-p="${p.name}">${p.svg}<span>${p.name}</span></button>` : `<div class="pet no">${p.svg}<i>?</i></div>`;
 function petNext() {
+  const book = petPlan(); if (book) { const x = parts(book).find(x => !x.own); if (!x) return `${book}的七章都梳理完了。`.replace("七", "一二三四五六七八九十"[pals(book).length - 1] || "各"); const c = chapterOf(x); return `学完“${x.c}”这 ${x.words.length} 个词，${!c.p ? "梳理就完整了" : c.got ? `${c.p.name}升一级` : "来一位新伙伴"}。`; }
   if (st.pets.length >= albumSize()) return "全部到齐了。";
   const n = learned(), k = Math.min(PER - n % PER, TOTAL > n ? TOTAL - n : PER);
   return `再学会 ${k} 个新词，来下一位。`;
 }
 function petShelf(n) { // 侧栏：最近遇到的几位，后面是还没遇到的剪影
+  const book = petPlan(); if (book) { const all = pals(book); return `<div class="shelf pals">${[...all.filter(c => c.got), ...all.filter(c => !c.got)].map(palCell).join("")}</div>`; }
   const own = st.pets.slice(-n).map(x => PET[x]).filter(Boolean), rest = album().flatMap(l => l.list).filter(p => !st.pets.includes(p.name));
   return `<div class="shelf">${[...own, ...rest.slice(0, n - own.length)].map(petCell).join("")}</div>`;
 }
 function petClicks() {
+  partClicks();
   document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => {
     const d = $("#dlg"), p = PET[b.dataset.p]; d.innerHTML = `<div class="newpet">${p.svg}</div><h2>${p.name}</h2><small>住在${p.layer}${st.met[p.name] ? `，${cn(st.met[p.name])}遇到` : ""}</small><div class="acts"><button class="btn small" data-x>关上</button></div>`;
     d.querySelector("[data-x]").onclick = () => d.close(); d.onclose = null; d.showModal();

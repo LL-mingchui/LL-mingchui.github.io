@@ -11,10 +11,24 @@ if (!ONLY) try { st = tidy(Object.assign(blank(), JSON.parse(localStorage.getIte
 function save() { if (ONLY) return; try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { $("#say").textContent = "这个浏览器没能保存进度"; } }
 
 function zoo() {
+  const book = petPlan();
+  if (book) {
+    const all = parts(book), info = window.BOOKS?.[book], before = [...new Set(DAYS.filter(d => d.sea).map(d => d.book))].filter(b => b !== book && parts(b).some(x => x.own)), old = st.pets.map(n => PET[n]).filter(Boolean);
+    show(`<div class="desk"><article class="page zoo"><div class="cover"><div><h1>${book}</h1><p>一章一位伙伴。每学完一小节，它升一级，留下一句话。<br>已经收到 ${all.filter(x => x.own).length} 句，一共 ${all.length} 句。</p></div>${whale("#4D6BFE", "#3350DB", true)}</div>${waves}${bookMap(book)}${info?.note ? `<p class="hint">${info.note}</p>` : ""}${before.map(b => `<h2 class="bookname">${b}</h2>${bookMap(b)}`).join("")}${old.length ? `<section class="tier" style="--c:${DEEP[0]}"><h2>先来的伙伴</h2><div class="tank">${old.map(petCell).join("")}</div></section>` : ""}</article></div>`);
+    return petClicks();
+  }
   const size = albumSize();
   show(`<div class="desk"><article class="page zoo"><div class="cover"><div><h1>海洋伙伴图鉴</h1><p>遇到 ${st.pets.length} 位，一共 ${size} 位。每学会 ${PER} 个新词来一位。<br>${petNext()}</p></div>${whale("#4D6BFE", "#3350DB", true)}</div>${waves}${album().map(({ layer, list }, i) => `<section class="tier" style="--c:${DEEP[[0, 2, 4, 6][i]]}"><h2>${layer} <span>${list.filter(p => st.pets.includes(p.name)).length} / ${list.length}</span></h2><div class="tank">${list.map(petCell).join("")}</div></section>`).join("")}</article></div>`);
   petClicks();
 }
+
+function hoard(book, n) { // 一只伙伴的宝藏：让它长大的词，一个词一颗珍珠
+  const c = chapters(book).find(c => c.n === n), own = c.list.filter(x => x.own), k = own.reduce((a, x) => a + x.words.length, 0);
+  show(`<div class="desk"><article class="page hoard"><div class="big">${medal(c)}</div><h1>${c.p.name}的宝藏</h1><p class="lead">它是你学会的 ${k} 个词养大的。</p>${own.map(x => `<section><p class="en">${esc(x.en)}</p><div class="pearls">${x.words.map(w => `<button data-d="${x.d.date}" data-t="${w.w}"><i class="pearl"></i><span class="en">${w.w}</span></button>`).join("")}</div></section>`).join("")}<div class="acts"><button class="btn small line" id="back">回到${book}</button></div></article></div>`);
+  document.querySelectorAll("[data-t]").forEach(b => b.onclick = () => peek(byDate(b.dataset.d), b.dataset.t, () => hoard(book, n), "回到宝藏"));
+  $("#back").onclick = () => go("zoo"); scrollTo(0, 0);
+}
+const petCount = () => { const b = petPlan(), all = b && pals(b); return b ? `${all.filter(c => c.got).length} / ${all.length}` : `${st.pets.length} / ${albumSize()}`; };
 
 /* ---------- 奖赏：声音、气泡、漂流瓶 ---------- */
 let ac, combo = 0;
@@ -124,7 +138,7 @@ function home() {
   <aside class="rail"><section class="sea"><span>今天潜到</span><b>${did * 10} 米</b><span>${left ? `还差 ${left} 个词到底` : did ? "到底了" : ""}</span><i class="rope"></i><div class="whalepos">${whale("#A9BDFF", "#7F9BFF")}</div></section>
   <section class="plain"><h3>连续打卡 <span>${s.n} 天</span></h3><p>${s.pass ? `有 ${s.pass} 张休息券，漏一天不会断。` : "每连续 7 天得一张休息券，漏一天也不会断。"}</p></section>
   ${begun ? `<section class="plain"><h3>例句 <span>记住 ${at[5]} 句</span></h3><p>开始练了 ${begun} 句，能整句默写 ${wholeCount()} 句。</p><button class="btn small line" id="tosea">看走到哪里</button></section>` : ""}
-  <section class="plain"><h3>海洋伙伴 <span>${st.pets.length} / ${albumSize()}</span></h3><p>${petNext()}</p>${petShelf(6)}<button class="btn small line" id="tozoo">看图鉴</button></section>
+  <section class="plain"><h3>海洋伙伴 <span>${petCount()}</span></h3><p>${petNext()}</p>${petShelf(6)}<button class="btn small line" id="tozoo">${petPlan() ? "看这本书的梳理" : "看图鉴"}</button></section>
   <section class="plain"><h3>漂流瓶 <span>${st.bottles.length} / ${BOTTLES.length}</span></h3><p>背单词、练例句时会不定时漂来。</p><button class="btn small line" id="toroom">去观览室</button></section></aside></div>`);
   const w = $(".sea .whale"); w.style.top = "14px"; requestAnimationFrame(() => requestAnimationFrame(() => w.style.top = 14 + pct * 160 + "px"));
   document.querySelectorAll("[data-r]").forEach(b => b.onclick = () => startReview(byDate(b.dataset.r)));
@@ -197,10 +211,10 @@ addEventListener("click", e => {
   else if ("say" in d || "sx" in d) speak(lineOf(b), b);
   else { const x = b.closest(".ex"); b.closest(".wc")?.classList.add("seen"); if (x) { x.classList.add("open"); x.querySelector(b.matches(".ve") ? ".x" : ".z").focus({ preventScroll: true }); } }
 });
-function peek(d, name) {
+function peek(d, name, back = () => go("today"), label = "回到今日") {
   const w = d.words.find(x => x.w === name);
-  show(`<div class="study"><article class="card">${wordCard(w)}</article></div><div class="dock"><button class="btn" id="ok">回到今日</button></div>`, true);
-  $("#ok").onclick = () => go("today"); warm();
+  show(`<div class="study"><article class="card">${wordCard(w)}</article></div><div class="dock"><button class="btn" id="ok">${label}</button></div>`, true);
+  $("#ok").onclick = back; warm();
 }
 function startLearn(d) {
   const g = G(d); S = { kind: "learn", d, blocks: [...new Set(d.words.map(w => w.c))].map(c => d.words.filter(w => w.c === c && !g.known[w.w])).filter(b => b.length) };
@@ -254,13 +268,16 @@ function endQuiz() {
   tone([523, 659, 784, 1047]); bubbles(22);
   if (S.kind === "learn") {
     const c = S.words[0].c, k = Object.keys(G(S.d).known).length;
-    if (!S.blocks.length) return nextBlock();
+    const x = parts().find(x => x.d === S.d && x.c === c && x.own), end = !S.blocks.length;
+    if (end && !x) return nextBlock();
+    if (end) { G(S.d).learned = TODAY; save(); }
+    if (x) { const t = chapterOf(x); return stage(!t.p ? `“${c}”学完了` : t.got > 1 ? `${t.p.name}升到 ${t.got} 级` : `${t.p.name}来了`, "", end ? "继续" : `接着学“${S.blocks[0][0].c}”`, nextBlock, `<div class="big">${medal(t)}</div>`, `${stars(t)}<div class="partcard">${partText(x)}</div><p class="whyit">${x.d.book}${chName(t)}</p>`); }
     return stage(`“${c}”学完了`, `潜到 ${D().n * 10 + D().r * 10} 米。这一天的新词学会了 ${k} / ${S.d.words.length} 个。`, `接着学“${S.blocks[0][0].c}”`, nextBlock);
   }
   const g = G(S.d); g.rounds.push(TODAY); g.cur = {}; save(); const k = g.rounds.length;
   stage(k === 7 ? "这组词沉到海底了" : `这组词沉到第 ${k} 层`, k === 7 ? `${cn(S.d.date)}的 ${S.d.words.length} 个词，七轮复习全部完成。` : `${more(ROUNDS.length - k)}，下次在 ${cn(dueDate(S.d))}。`, "继续", afterTask);
 }
-function stage(h, p, btn, f) { show(`<div class="study"><article class="card stage">${whale("#4D6BFE", "#3350DB", true)}<h1>${h}</h1><p>${p}</p></article><button class="quit">回到今日，先休息一下</button></div><div class="dock"><button class="btn" id="ok">${btn}</button></div>`, true); $("#ok").onclick = f; $(".quit").onclick = () => go("today"); }
+function stage(h, p, btn, f, pic, more = "") { show(`<div class="study"><article class="card stage">${pic || whale("#4D6BFE", "#3350DB", true)}<h1>${h}</h1>${p ? `<p>${p}</p>` : ""}${more}</article><button class="quit">回到今日，先休息一下</button></div><div class="dock"><button class="btn" id="ok">${btn}</button></div>`, true); $("#ok").onclick = f; $(".quit").onclick = () => go("today"); }
 function afterTask() {
   S = null; if (dueGroups().length || newGroup()) return go("today"); const n = D().done ? 0 : drillToday().length; if (!n) return finish();
   stage("单词都练完了", `还有 ${n} 句例句，看中文写英文。今天不练也能打卡。`, "练例句", startDrill); $(".quit").textContent = "先打卡，例句以后再练"; $(".quit").onclick = finish;
@@ -371,14 +388,14 @@ async function share(btn) { // 先复制好，再弹出系统的分享菜单；�
 function finish() {
   const t = D(), fresh = !t.done;
   if (fresh) { t.done = true; meet(); save(); }
-  const came = st.pets.filter(x => st.met[x] === TODAY).map(x => PET[x]).filter(Boolean);
+  const got = parts().filter(x => x.own && G(x.d).learned === TODAY), came = got.length ? [] : st.pets.filter(x => st.met[x] === TODAY && !petPlan()).map(x => PET[x]).filter(Boolean);
   navigator.storage?.persist?.().catch(() => { }); // 请浏览器不要自动清掉进度
   const s = streak(), pct = t.tot ? Math.round(t.ok / t.tot * 100) : 100;
-  show(`<div class="study"><article class="card stage"><h1>今天到底了</h1><p>连续打卡 ${s.n} 天${s.n && s.n % 7 === 0 ? "，得到一张休息券" : ""}</p>${came.length ? `<div class="come">${came.map(p => `<div class="newpet">${p.svg}</div>`).join("")}</div><p><b>${came.map(p => p.name).join("、")}</b>来和你做伴，这是第 ${st.pets.length} 位</p>` : whale("#4D6BFE", "#3350DB", true)}<p>${petNext()}</p>
+  show(`<div class="study"><article class="card stage"><h1>今天到底了</h1><p>连续打卡 ${s.n} 天${s.n && s.n % 7 === 0 ? "，得到一张休息券" : ""}</p>${came.length ? `<div class="come">${came.map(p => `<div class="newpet">${p.svg}</div>`).join("")}</div><p><b>${came.map(p => p.name).join("、")}</b>来和你做伴，这是第 ${st.pets.length} 位</p>` : got.length ? `<div class="come pals">${[...new Set(got.map(x => x.ch))].map(n => chapters(got[0].d.book).find(c => c.n === n)).filter(c => c.p).map(palCell).join("")}</div><p>今天梳理了${got[0].d.book}的 ${got.length} 个小节</p>` : whale("#4D6BFE", "#3350DB", true)}<p>${petNext()}</p>
   <div class="stats"><div><b>${t.n}</b><span>学会新词</span></div><div><b>${t.r}</b><span>复习旧词</span></div><div><b>${pct}%</b><span>一次答对</span></div></div>
   ${dayLog(TODAY)[0] ? `<p>例句${drillLine(dayLog(TODAY), wholeCount())}</p>` : ""}<p>${nextUp()}</p>${t.hard.length ? `<div class="msg">没记牢：${t.hard.map(esc).join(", ")}</div>` : ""}<div class="acts"><button class="btn" id="share">${SEND}</button><button class="btn line" id="back">回到今日</button></div></article></div>`);
   if (fresh) { bubbles(34); tone([523, 659, 784, 1047, 1319]); navigator.vibrate?.([20, 40, 20]); }
-  $("#share").onclick = e => share(e.target); $("#back").onclick = () => go("today");
+  petClicks(); $("#share").onclick = e => share(e.target); $("#back").onclick = () => go("today");
 }
 /* ---------- 进度 ---------- */
 function sea() {
@@ -387,7 +404,7 @@ function sea() {
   ${layers()}
   <h2>例句走到哪里了</h2>${drillPanel(true)}
   <section><h2>容易错的词</h2>${bad.length ? `<ul class="list">${bad.map(([w, k]) => `<li><span class="en">${w}</span><span>错 ${k} 次</span></li>`).join("")}</ul>` : '<p style="color:var(--mid)">还没有。</p>'}</section>
-  <h2>海洋伙伴</h2><p style="color:var(--mid)">遇到 ${st.pets.length} 位，一共 ${albumSize()} 位。${petNext()}</p><button class="btn small line" id="tozoo" style="margin-top:12px">看图鉴</button>
+  <h2>海洋伙伴</h2><p style="color:var(--mid)">${petCount()}。${petNext()}</p><button class="btn small line" id="tozoo" style="margin-top:12px">${petPlan() ? "看这本书的梳理" : "看图鉴"}</button>
   <h2>换设备</h2><p class="hint">进度存在这台设备里，每次打卡都会给老师留一份。换设备前，先点这里发一次。</p><div class="acts left"><button class="btn small" id="out">${IN_WX ? "复制进度，发给老师" : "把进度发给老师"}</button></div>
   <p class="hint" style="margin-top:20px">到了新设备，或者进度不见了，告诉老师。老师会发来一个链接，点开就恢复。</p><details><summary class="hint">老师发来的是文件，或者链接点不开</summary>${restoreBox}</details></article></div>`);
   whyWire(); $("#tozoo").onclick = () => go("zoo");
